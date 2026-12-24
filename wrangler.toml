@@ -1,0 +1,9 @@
+name = "media-survaillence-center"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "media-survaillence-center"
+database_id = "d17210aa-aaa4-4a33-99c6-693e72d13e92"

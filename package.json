@@ -1,0 +1,15 @@
+{
+  "name": "media-survaillence-center",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Media Survaillence Center — Integrated Security & Intelligence Operations Center",
+  "scripts": {
+    "dev": "wrangler pages dev public --d1 DB --port 8788",
+    "db:init": "wrangler d1 execute media-survaillence-center --local --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute media-survaillence-center --remote --file=schema.sql",
+    "deploy": "wrangler pages deploy public --project-name=media-survaillence-center"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

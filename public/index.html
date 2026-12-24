@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Media Survaillence Center — Integrated Security &amp; Intelligence Operations Center</title>
+  <meta name="description" content="Media Survaillence Center: ekosistem pemantauan dan keamanan terintegrasi yang menggabungkan intelijen media, data satelit, sensor IoT, CCTV, dan AI lokal untuk pengawasan serta pengambilan keputusan berbasis bukti data di seluruh Indonesia.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Media Survaillence Center">
+  <meta property="og:description" content="Integrated Security &amp; Intelligence Operations Center — pemantauan insiden, satelit, sensor TMA, CCTV, AI Librarian, dan notifikasi strategis nasional.">
+  <meta property="og:image" content="/assets/logo.jpeg">
+  <meta name="theme-color" content="#070709">
+  <link rel="icon" type="image/jpeg" href="/assets/logo.jpeg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<!-- ==================== PUBLIC / AUTH ==================== -->
+<section id="authView">
+  <div class="brand-hero">
+    <div class="brand-lockup">
+      <div class="logo-frame"><img src="/assets/logo.jpeg" alt="Logo Media Survaillence Center"></div>
+      <div>
+        <div class="eyebrow">Security Operations Platform</div>
+        <h1>Media Survaillence Center</h1>
+        <div class="tagline">Integrated Security &amp; Intelligence Operations Center</div>
+      </div>
+    </div>
+    <div class="hero-body">
+      <div class="eyebrow">Ekosistem Intelijen Nasional</div>
+      <h2>Pengawasan berbasis <em>bukti data</em>, dalam satu pusat komando.</h2>
+      <p id="heroDesc">Ekosistem pemantauan dan keamanan terintegrasi yang menggabungkan intelijen media, data satelit, sensor IoT, CCTV, dan AI lokal untuk pengawasan serta pengambilan keputusan berbasis bukti data di seluruh Indonesia.</p>
+      <div class="pillars">
+        <div class="pillar"><b>Live Tactical Map</b><span>Insiden AI, hotspot kebakaran, cuaca ekstrem &amp; GPS aset secara real-time.</span></div>
+        <div class="pillar"><b>Pipeline Multi-Agent</b><span>Scout, Disaster, Analyst, Verifier &amp; Librarian berbasis Local AI.</span></div>
+        <div class="pillar"><b>Satelit &amp; Sensor TMA</b><span>NASA-VIIRS, BMKG/USGS, katulampa–muara &amp; analisis kedekatan aset.</span></div>
+        <div class="pillar"><b>CCTV &amp; Komando</b><span>Direktori kamera, WebRTC PTT, siaran regional &amp; SITREP otomatis.</span></div>
+      </div>
+    </div>
+    <div class="hero-footer"><span>© 2026 MEDIA SURVAILLENCE CENTER</span><span>SECURE · LOCAL AI · HUMAN-IN-THE-LOOP</span></div>
+  </div>
+
+  <div class="auth-panel">
+    <div class="auth-box">
+      <div class="logo-frame"><img src="/assets/logo.jpeg" alt="Logo"></div>
+      <div class="eyebrow">Akses Operator</div>
+      <h2 id="authTitle">Selamat Datang</h2>
+      <div class="sub">Masuk untuk mengakses pusat intelijen. Akun tersinkron di laptop, HP, dan seluruh perangkat.</div>
+      <div class="auth-tabs">
+        <button id="tabLogin" class="active" type="button">Masuk</button>
+        <button id="tabRegister" type="button">Daftar</button>
+      </div>
+      <div id="authError" class="auth-error"></div>
+      <form id="loginForm">
+        <label class="field"><span>Email</span><input class="input" type="email" id="loginEmail" required placeholder="nama@perusahaan.com" autocomplete="email"></label>
+        <label class="field"><span>Kata Sandi</span><input class="input" type="password" id="loginPass" required placeholder="••••••••" autocomplete="current-password"></label>
+        <button class="btn btn-gold" style="width:100%;padding:13px" type="submit">Masuk ke Pusat Komando</button>
+      </form>
+      <form id="registerForm" class="hidden">
+        <div class="code-box">🔐 <b>Kode Akses Registrasi Wajib</b> — masukkan kode yang diberikan administrator sebelum mendaftar. Akun pertama yang mendaftar otomatis menjadi <b>Administrator</b>.</div>
+        <label class="field"><span>Nama Lengkap</span><input class="input" type="text" id="regName" required placeholder="Nama Anda"></label>
+        <label class="field"><span>Email</span><input class="input" type="email" id="regEmail" required placeholder="nama@perusahaan.com" autocomplete="email"></label>
+        <label class="field"><span>No. Telepon / WhatsApp (opsional)</span><input class="input" type="text" id="regPhone" placeholder="08xxxxxxxxxx"></label>
+        <label class="field"><span>Wilayah</span><input class="input" type="text" id="regRegion" value="Nasional"></label>
+        <label class="field"><span>Kode Akses</span><input class="input" type="text" id="regCode" required placeholder="Masukkan kode akses" autocomplete="off"></label>
+        <label class="field"><span>Kata Sandi (min. 6 karakter)</span><input class="input" type="password" id="regPass" required minlength="6" placeholder="••••••••" autocomplete="new-password"></label>
+        <button class="btn btn-gold" style="width:100%;padding:13px" type="submit">Daftar &amp; Masuk</button>
+      </form>
+      <div class="auth-foot">Media Survaillence Center · Terhubung di semua perangkat<br>Data terenkripsi &amp; diproses secara lokal</div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== APP ==================== -->
+<div id="appView" class="hidden">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-brand">
+      <div class="logo-frame"><img src="/assets/logo.jpeg" alt="Logo"></div>
+      <div><div class="name">Media Survaillence Center</div><div class="mini">SOC · Command Suite</div></div>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="nav-section">Komando</div>
+      <button class="nav-item active" data-view="overview"><svg viewBox="0 0 24 24"><path d="M3 12l9-9 9 9M5 10v10h14V10"/></svg>Beranda &amp; Peta Taktis</button>
+      <button class="nav-item" data-view="incidents"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Intelijen Insiden</button>
+      <button class="nav-item" data-view="verification"><svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>Verification Queue <span class="nav-badge" id="badgePending">0</span></button>
+      <div class="nav-section">Pemantauan</div>
+      <button class="nav-item" data-view="proximity"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Proximity &amp; Aset GPS</button>
+      <button class="nav-item" data-view="satellite"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Satelit, Cuaca &amp; TMA</button>
+      <button class="nav-item" data-view="cctv"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>CCTV Wall</button>
+      <div class="nav-section">AI &amp; Komunikasi</div>
+      <button class="nav-item" data-view="ai"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1-5a8 8 0 1 1 17-5z"/></svg>AI Librarian</button>
+      <button class="nav-item" data-view="comms"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 1 1-6 0V5a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v4"/></svg>WebRTC PTT &amp; Siaran</button>
+      <button class="nav-item" data-view="reports"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6zM15 2v5h5M9 13h7M9 17h7"/></svg>SITREP &amp; Broadcast</button>
+      <div class="nav-section">Administrasi</div>
+      <button class="nav-item" id="navAdmin" data-view="admin"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M17 11h5M19.5 8.5v5"/></svg>Admin &amp; Pengaturan</button>
+    </nav>
+    <div class="side-foot">LOCAL AI · CHROMA RAG · D1 SYNC<br>© 2026 Media Survaillence Center</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="top-left">
+        <button class="menu-btn" id="menuBtn" type="button">☰</button>
+        <div><div class="top-title" id="topTitle">Beranda &amp; Peta Taktis</div><div class="top-sub" id="topSub">Live Intelligence Overview</div></div>
+      </div>
+      <div class="top-right">
+        <div class="clock mono" id="clock"></div>
+        <div class="user-chip">
+          <div class="avatar" id="avatar">U</div>
+          <div class="u-detail"><div class="u-name" id="uName">User</div><div class="u-role" id="uRole">OPERATOR</div></div>
+          <button class="btn btn-ghost btn-sm" id="logoutBtn" type="button">Keluar</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- OVERVIEW -->
+      <section class="view active" id="view-overview">
+        <div class="view-head">
+          <div><div class="eyebrow">Command Dashboard</div><h2>Beranda &amp; Peta Taktis</h2><p>Pemantauan nasional real-time · AI pipeline · verifikasi manusia</p></div>
+          <div class="actions">
+            <button class="btn" id="btnRunScan">↻ Jalankan AI Pipeline</button>
+            <button class="btn btn-gold" id="btnGotoVerify">Verifikasi Insiden</button>
+          </div>
+        </div>
+        <div class="ticker"><div class="tag">Ancaman Nasional</div><div class="track"><span id="tickerText">Memuat intelijen…</span></div></div>
+        <div class="kpi-grid" id="kpiGrid"></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-title"><h3>Live Tactical Map</h3><span class="status-line"><i class="dot"></i> LIVE</span></div><div id="map"></div></div>
+          <div class="card"><div class="card-title"><h3>HUD Intelligence</h3><span class="eyebrow">Top prioritas</span></div>
+            <div class="eyebrow" style="margin:4px 0 6px">Top 10 Kebakaran Aktif</div><div id="hudFires"></div>
+            <div class="divider"></div><div class="eyebrow" style="margin-bottom:8px">Sensor TMA Terkini</div><div id="hudSensors"></div>
+          </div>
+        </div>
+        <div class="grid-2b">
+          <div class="card"><div class="card-title"><h3>Distribusi Ancaman per Kategori</h3></div><div class="chart-box"><canvas id="chartCategory"></canvas></div></div>
+          <div class="card"><div class="card-title"><h3>Tingkat Keparahan &amp; Tren Harian</h3></div><div class="chart-box"><canvas id="chartSeverity"></canvas></div></div>
+        </div>
+        <div class="card"><div class="card-title"><h3>Notifikasi &amp; Pembaruan Bergulir</h3><span class="eyebrow">Trend Scouting</span></div><div id="overviewNotifs" class="table-wrap"></div></div>
+      </section>
+
+      <!-- INCIDENTS -->
+      <section class="view" id="view-incidents">
+        <div class="view-head"><div><div class="eyebrow">Intelligence Feed</div><h2>Intelijen Insiden</h2><p>Seluruh insiden dari media, satelit, sensor, dan laporan lapangan</p></div>
+          <div class="actions"><button class="btn" id="btnAddIncident">+ Input Insiden</button><button class="btn btn-gold" id="btnOnDemand">⌕ On-Demand Scan</button></div></div>
+        <div class="filters">
+          <input class="input" id="incQ" placeholder="Cari judul, kode, wilayah, sumber…">
+          <select class="select" id="incStatus"><option value="all">Semua Status</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="escalated">Escalated</option><option value="rejected">Rejected</option></select>
+          <select class="select" id="incSeverity"><option value="all">Semua Keparahan</option><option>CRITICAL</option><option>EXTREME</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
+          <select class="select" id="incCategory"><option value="all">Semua Kategori</option><option value="fire">Kebakaran</option><option value="flood">Banjir</option><option value="earthquake">Gempa</option><option value="weather">Cuaca</option><option value="security">Keamanan</option><option value="news">Berita</option></select>
+        </div>
+        <div class="card"><div id="incidentTable" class="table-wrap"></div></div>
+      </section>
+
+      <!-- VERIFICATION -->
+      <section class="view" id="view-verification">
+        <div class="view-head"><div><div class="eyebrow">Human-in-the-Loop</div><h2>Verification Queue</h2><p>AI menandai &amp; memberi skor — operator mengonfirmasi sebelum siaran</p></div>
+          <div class="actions"><button class="btn" id="btnRefreshVerify">↻ Muat Ulang</button></div></div>
+        <div id="verifyList"></div>
+      </section>
+
+      <!-- PROXIMITY -->
+      <section class="view" id="view-proximity">
+        <div class="view-head"><div><div class="eyebrow">Geospatial Impact</div><h2>Proximity &amp; Aset GPS</h2><p>Daftar kedekatan staff, gedung &amp; aset terhadap zona ancaman</p></div>
+          <div class="actions"><button class="btn btn-gold" id="btnAddAsset">+ Tambah Aset</button></div></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-title"><h3>Staff &amp; Premises Threat Proximity List</h3><span class="eyebrow" id="threatCount"></span></div><div id="proxList"></div></div>
+          <div class="card"><div class="card-title"><h3>Peta Aset &amp; Ancaman</h3></div><div id="assetMap" style="height:420px;border-radius:10px;overflow:hidden"></div></div>
+        </div>
+      </section>
+
+      <!-- SATELLITE / SENSORS -->
+      <section class="view" id="view-satellite">
+        <div class="view-head"><div><div class="eyebrow">External Sensors &amp; Satellite</div><h2>Satelit, Cuaca &amp; Sensor TMA</h2><p>NASA-VIIRS hotspot · BMKG/USGS cuaca ekstrem · Katulampa–Cikeas–Cisadane–Muara</p></div>
+          <div class="actions"><button class="btn" id="btnRefreshSensors">↻ Perbarui Data</button></div></div>
+        <div class="card" style="margin-bottom:18px"><div class="card-title"><h3>Sensor Tinggi Muka Air (TMA) Real-Time</h3><span class="eyebrow">Ambang waspada 150 cm</span></div><div class="grid-2b" id="sensorGrid" style="margin:0"></div></div>
+        <div class="card" style="margin-bottom:18px"><div class="card-title"><h3>Prakiraan Cuaca Ekstrem (BMKG / Open-Meteo)</h3></div><div id="weatherGrid" class="grid-2b" style="margin:0"></div></div>
+        <div class="card"><div class="card-title"><h3>Overlay Hotspot &amp; Analisis Dampak Visual</h3><span class="eyebrow">VIIRS · WorldPop · Sentinel-2/Landsat</span></div>
+          <p class="muted" style="font-size:12px;line-height:1.7;margin:0 0 14px">Peta taktis pada Beranda menampilkan titik hotspot NASA-VIIRS, kepadatan penduduk &amp; luasan lahan sebagai layer opsional. Konfigurasi kunci API NASA FIRMS tersedia di Admin &amp; Pengaturan.</p>
+          <div id="fireTable" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- CCTV -->
+      <section class="view" id="view-cctv">
+        <div class="view-head"><div><div class="eyebrow">Visual Verification</div><h2>CCTV Wall</h2><p>Verifikasi visual di sekitar insiden · link CCTV terdekat otomatis di notifikasi HIGH+</p></div>
+          <div class="actions"><button class="btn btn-gold" id="btnAddCam">+ Tambah Kamera</button></div></div>
+        <div class="cctv-layout">
+          <div>
+            <div class="cctv-stage" id="cctvStage">
+              <canvas id="cctvCanvas" width="960" height="540"></canvas>
+              <video id="cctvVideo" class="hidden" autoplay muted playsinline controls></video>
+              <img id="cctvImg" class="hidden" alt="CCTV Feed">
+              <div class="cctv-overlay"><span class="cctv-badge" id="cctvTitle"><i class="rec-dot"></i> PILIH KAMERA</span><span class="cctv-badge" id="cctvMeta">LIVE · SIMULATED</span></div>
+            </div>
+            <div class="card" style="margin-top:14px"><div class="card-title"><h3 id="camDetailName">Detail Kamera</h3><span class="eyebrow" id="camDetailRegion"></span></div><div id="camDetail" class="muted" style="font-size:12px;line-height:1.7"></div></div>
+          </div>
+          <div class="card"><div class="card-title"><h3>Direktori Kamera</h3><span class="eyebrow" id="camCount"></span></div><div class="cam-list" id="camList"></div></div>
+        </div>
+      </section>
+
+      <!-- AI CHAT -->
+      <section class="view" id="view-ai">
+        <div class="view-head"><div><div class="eyebrow">Local AI · Chroma RAG</div><h2>AI Librarian</h2><p>Tanya laporan intelijen, rangkum kejadian, susun advis &amp; SITREP — data tidak keluar server</p></div></div>
+        <div class="card chat-wrap">
+          <div class="suggestions" id="aiSuggestions">
+            <button type="button">Rangkum SITREP nasional</button>
+            <button type="button">Top 10 kebakaran aktif</button>
+            <button type="button">Status TMA Katulampa</button>
+            <button type="button">Aset yang masuk zona bahaya</button>
+            <button type="button">Antrean verifikasi HIGH</button>
+            <button type="button">Direktori CCTV terdekat</button>
+          </div>
+          <div class="chat-log" id="chatLog"></div>
+          <form class="chat-input-row" id="chatForm"><input class="input" id="chatInput" placeholder="Tanyakan situasi keamanan, laporan, atau SOP…" autocomplete="off"><button class="btn btn-gold" type="submit">Kirim</button></form>
+        </div>
+      </section>
+
+      <!-- COMMS -->
+      <section class="view" id="view-comms">
+        <div class="view-head"><div><div class="eyebrow">WebRTC · Push-To-Talk</div><h2>CommsPanel</h2><p>Siaran suara langsung ke seluruh jaringan operasional lintas perangkat</p></div></div>
+        <div class="grid-2">
+          <div class="card"><div class="ptt-zone">
+            <div class="eyebrow" style="margin-bottom:14px">Hold to Talk</div>
+            <button class="ptt-btn" id="pttBtn">PTT<br>MIC</button>
+            <div style="margin-top:18px;font-size:12px;color:var(--muted)" id="pttStatus">Tekan &amp; tahan untuk berbicara. Sinyal WebRTC tersinkron antar perangkat yang membuka halaman ini.</div>
+            <div style="margin-top:14px"><button class="btn btn-sm" id="pttEnable" type="button">Aktifkan Mikrofon</button></div>
+          </div></div>
+          <div class="card"><div class="card-title"><h3>Siaran &amp; Status Jaringan</h3><span class="status-line" id="pttConns"><i class="dot off"></i> 0 peer</span></div>
+            <div id="pttPeers" class="muted" style="font-size:12px;line-height:1.8;margin-bottom:14px">Belum ada operator lain tersambung.</div>
+            <div class="divider"></div><div class="eyebrow" style="margin-bottom:10px">Log Komunikasi</div><div id="pttLog" style="max-height:220px;overflow:auto;font-size:11px;color:var(--muted)"></div>
+          </div>
+        </div>
+        <div class="card"><div class="card-title"><h3>Siaran Regional Terakhir</h3></div><div id="commsFeed" class="table-wrap"></div></div>
+      </section>
+
+      <!-- REPORTS -->
+      <section class="view" id="view-reports">
+        <div class="view-head"><div><div class="eyebrow">Strategic Reporting</div><h2>SITREP &amp; Broadcast</h2><p>Generasi laporan mingguan Word/PDF &amp; siaran ancaman HIGH/EXTREME/CRITICAL</p></div></div>
+        <div class="grid-2">
+          <div class="card"><div class="card-title"><h3>Generate Weekly SITREP</h3></div>
+            <div class="form-grid">
+              <label class="field"><span>Wilayah Operasi</span><input class="input" id="rptRegion" value="Nasional"></label>
+              <label class="field"><span>Periode</span><input class="input" id="rptPeriod" type="date"></label>
+            </div>
+            <div class="actions"><button class="btn btn-gold" id="btnGenReport">Buat SITREP</button><button class="btn" id="btnPrintReport">Cetak / Simpan PDF</button></div>
+            <div id="reportPreview" style="margin-top:16px"></div>
+          </div>
+          <div class="card"><div class="card-title"><h3>Strategic Regional Broadcast</h3></div>
+            <label class="field"><span>Judul Siaran</span><input class="input" id="bcTitle" placeholder="HIGH — Peringatan banjir wilayah Bogor"></label>
+            <div class="form-grid">
+              <label class="field"><span>Keparahan</span><select class="select" id="bcSeverity"><option>HIGH</option><option>EXTREME</option><option>CRITICAL</option><option>MEDIUM</option></select></label>
+              <label class="field"><span>Wilayah Terdampak</span><input class="input" id="bcRegion" value="Nasional"></label>
+            </div>
+            <label class="field"><span>Pesan / Advis</span><textarea class="textarea" id="bcBody" rows="4" placeholder="Instruksi untuk pengguna, editor, dan admin di wilayah terdampak…"></textarea></label>
+            <button class="btn btn-gold" id="btnBroadcast">Siarkan ke Wilayah</button>
+            <div class="divider"></div><div class="eyebrow" style="margin-bottom:8px">Arsip Laporan</div><div id="reportList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADMIN -->
+      <section class="view" id="view-admin">
+        <div class="view-head"><div><div class="eyebrow">Administration</div><h2>Admin &amp; Pengaturan</h2><p>Kontrol penuh akun user, kode akses, integrasi eksternal &amp; jejak audit</p></div></div>
+        <div class="card" style="margin-bottom:18px"><div class="card-title"><h3>Manajemen Akun User</h3><span class="eyebrow" id="userCount"></span></div>
+          <div id="adminUsers" class="table-wrap"></div>
+        </div>
+        <div class="grid-2b">
+          <div class="card"><div class="card-title"><h3>Pengaturan Sistem &amp; Integrasi</h3></div>
+            <label class="field"><span>Kode Akses Registrasi</span><input class="input" id="setCode" placeholder="0866"></label>
+            <label class="field"><span>Nama Aplikasi</span><input class="input" id="setOrg"></label>
+            <label class="field"><span>Deskripsi (tampil saat dibagikan)</span><textarea class="textarea" id="setDesc" rows="3"></textarea></label>
+            <label class="field"><span>Strategic Regional Broadcast</span><select class="select" id="setBroadcast"><option value="true">Aktif</option><option value="false">Nonaktif</option></select></label>
+            <div class="divider"></div><div class="eyebrow" style="margin-bottom:12px">Integrasi Eksternal (opsional)</div>
+            <label class="field"><span>NASA FIRMS MAP_KEY (hotspot VIIRS)</span><input class="input" id="setFirms" placeholder="Masukkan kunci API"></label>
+            <label class="field"><span>Local AI Endpoint (OpenAI-compatible)</span><input class="input" id="setAiUrl" placeholder="http://localhost:11434/v1/chat/completions"></label>
+            <label class="field"><span>Local AI Model</span><input class="input" id="setAiModel" placeholder="llama3 / librarian"></label>
+            <label class="field"><span>Telegram Bot Token</span><input class="input" id="setTgToken" placeholder="123456:ABC..."></label>
+            <label class="field"><span>Telegram Chat ID</span><input class="input" id="setTgChat"></label>
+            <label class="field"><span>WhatsApp API Webhook URL</span><input class="input" id="setWaUrl"></label>
+            <label class="field"><span>Email / SITREP Webhook URL (sentinel_webmail)</span><input class="input" id="setSmtpUrl"></label>
+            <label class="field"><span>Sensor TMA API URL</span><input class="input" id="setSensorUrl"></label>
+            <button class="btn btn-gold" id="btnSaveSettings">Simpan Pengaturan</button>
+          </div>
+          <div class="card"><div class="card-title"><h3>Jejak Audit</h3><span class="eyebrow">Akuntabilitas</span></div><div id="auditLog" class="table-wrap" style="max-height:620px"></div></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="modalHost"></div>
+<div id="toastHost"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
