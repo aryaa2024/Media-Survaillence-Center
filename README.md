@@ -18,10 +18,12 @@ Live: **https://media-survaillence-center.pages.dev/**
 ## Fitur
 | Modul | Fitur |
 |---|---|
-| Dashboard | Live Tactical Map (Leaflet), KPI, HUD Top 10 Kebakaran Aktif, Trendcards & Chart Generation, Trend Scouting & Ticker, Notifikasi bergulir, On-Demand Scan |
-| Pengumpulan Intelijen | Social/News Monitoring via GDELT, USGS gempa, Open-Meteo/BMKG cuaca, NASA-VIIRS hotspot (dengan MAP_KEY), Database Internal & GPS Tracking |
+| Dashboard | Live Tactical Map (Leaflet, basemap Esri/OSM tanpa API key + pengalih Gelap/Satelit/Jalan), marker insiden, aset & CCTV live, KPI, HUD Top 10 Kebakaran Aktif, Trendcards & Chart Generation, Trend Scouting & Ticker, Notifikasi bergulir, On-Demand Scan |
+| Pengumpulan Intelijen | Social/News Monitoring via GDELT, **Real-Time National News** (Antara, CNN Indonesia, CNBC Indonesia, Google News, Bing News), USGS gempa, Open-Meteo/BMKG cuaca, NASA-VIIRS hotspot (dengan MAP_KEY), Database Internal & GPS Tracking |
 | Satelit & Spasial | Overlay hotspot + WorldPop + Sentinel-2/Landsat, analisa dampak & kedekatan (Haversine), *Staff & Premises Threat Proximity List*, Sensor TMA Katulampa/Cikeas/Cisadane/Muara dengan estimasi tiba & warning ambang |
-| CCTV | Direktori kamera, live player (HLS/MJPEG/iframe + feed simulasi), link CCTV terdekat otomatis di notifikasi HIGH+ |
+| CCTV & Peta Wilayah | Sinkronisasi bergilir katalog **trafik.live/cctv** seluruh wilayah aktif Indonesia (Jakarta/Bodetabek, Bandung/Jabar, Bali/Denpasar, Surabaya/Jatim — 851 titik katalog) dengan verifikasi HLS live, direktori dikelompokkan per wilayah & sumber, peta CCTV, live player (HLS/MJPEG/iframe), link CCTV terdekat di notifikasi HIGH+ |
+| Berita Nasional Real-Time | RSS nasional tanpa API key, filter kategori/sumber, pencarian keyword, konversi artikel menjadi insiden untuk Verification Queue |
+| Daily Log Book | Entri harian operasional SOC (kode otomatis, tanggal WIB, kategori, keparahan, status, insiden terkait, tindakan), filter, edit/hapus, ekspor CSV & cetak, tersinkron lintas perangkat |
 | Local AI Multi-Agent | Scout → Disaster → Analyst (skor/keparahan/koordinat) → Verifier (duplikasi/false positive) → Librarian (RAG/SITREP/Advis), opsional endpoint Local AI OpenAI-compatible |
 | Verification Queue | Konfirmasi / tolak / eskalasi oleh operator + jejak audit (human-in-the-loop) |
 | Komunikasi & Pelaporan | Strategic Regional Broadcast, WebRTC Push-To-Talk (CommsPanel), Telegram/WhatsApp/Email (opsional), SITREP mingguan otomatis (cetak/PDF) |
@@ -33,7 +35,7 @@ Live: **https://media-survaillence-center.pages.dev/**
 - `Local AI Endpoint` + `Model` (mis. Ollama / LM Studio dengan API OpenAI-compatible)
 - `Sensor TMA API URL` → data sensor TMA eksternal (tanpa ini sistem menggunakan simulasi realistis)
 
-Tanpa kunci eksternal, seluruh fitur tetap berfungsi dengan sumber publik (USGS, Open-Meteo), data seed, dan feed CCTV simulasi.
+Tanpa kunci eksternal, seluruh fitur tetap berfungsi dengan sumber publik (Esri/OSM, USGS, Open-Meteo, RSS berita nasional, trafik.live), data seed, dan feed CCTV simulasi.
 
 ## Pengembangan Lokal
 ```bash
