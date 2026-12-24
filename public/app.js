@@ -407,9 +407,9 @@ async function loadSatellite() {
       <div class="sensor-bar"><i class="${warn ? 'warn' : ''}" style="width:${pct}%"></i></div>
       <div style="font-size:11px;color:var(--muted)">Ambang ${s.threshold} ${s.unit} · Estimasi tiba <b>${esc(s.next_gate)}</b> dalam ${s.eta_minutes} mnt ${pill(warn ? 'WASPADA' : 'AMAN', warn ? 'HIGH' : 'LOW')}</div></div>`;
   }).join('');
-  $('#weatherGrid').innerHTML = weather.map((w) => `<div class="sensor-card"><div class="st">${esc(w.city)}${w.unavailable ? ' · OFFLINE' : ''}</div>
-    <div class="sv mono">${w.unavailable ? '-' : `${w.temperature_2m}°C`}</div>
-    <div style="font-size:11px;color:var(--muted)">Angin ${w.wind_speed_10m ?? '-'} km/jam · Curah hujan ${w.precipitation ?? '-'} mm ${(w.wind_speed_10m >= 35 || w.precipitation >= 20) ? pill('EKSTREM', 'HIGH') : ''}</div></div>`).join('');
+  $('#weatherGrid').innerHTML = weather.map((w) => `<div class="sensor-card"><div class="st">${esc(w.city)} · ${esc(w.source || 'Cuaca')}${w.unavailable ? ' · OFFLINE' : ''}</div>
+    <div class="sv mono">${w.unavailable ? '-' : `${w.temperature_2m ?? '-'}°C`}</div>
+    <div style="font-size:11px;color:var(--muted)">${esc(w.weather_desc || '')} · Angin ${w.wind_speed_10m ?? '-'} km/jam · Curah hujan ${w.precipitation ?? '-'} mm ${(w.wind_speed_10m >= 35 || w.precipitation >= 20) ? pill('EKSTREM', 'HIGH') : ''}</div></div>`).join('');
   $('#fireTable').innerHTML = incidents.length ? `<table><thead><tr><th>Kode</th><th>Wilayah</th><th>Koordinat</th><th>Keparahan</th><th>Status</th><th>Sumber</th></tr></thead><tbody>` +
     incidents.map((i) => `<tr><td class="mono gold-text">${esc(i.code)}</td><td>${esc(i.region)}</td><td class="mono">${i.lat.toFixed(3)}, ${i.lng.toFixed(3)}</td><td>${pill(i.severity)}</td><td>${pill(i.status)}</td><td>${esc(i.source)}</td></tr>`).join('') + '</tbody></table>' : '<div class="empty">Belum ada data hotspot.</div>';
 }
@@ -493,6 +493,13 @@ function startSimulatedFeed(cam) {
   };
   draw(); state.camTimer = setInterval(draw, 120);
 }
+$('#btnSyncCams').onclick = async () => {
+  try {
+    const r = await api('cameras/sync', { method: 'POST', body: '{}' });
+    toast(`${r.total} kamera CCTV publik tersinkron (${r.added} baru).`, 'ok');
+    state.currentCam = null; loadCCTV();
+  } catch (e) { toast(e.message, 'err'); }
+};
 $('#btnAddCam').onclick = () => {
   const m = modal(`<h3>Tambah / Hubungkan Kamera CCTV</h3><p class="muted" style="font-size:12px">Masukkan URL stream kamera nyata (HLS .m3u8, MJPEG, atau embed iframe). Tanpa URL, kamera berjalan dengan feed simulasi.</p>
     <label class="field"><span>Nama Kamera</span><input class="input" id="cmName" placeholder="CCTV — Pos Pengamanan ..."></label>
@@ -722,6 +729,64 @@ $('#btnSaveSettings').onclick = async () => {
   } catch (e) { toast(e.message, 'err'); }
 };
 
+/* ---------- Public Live Preview ---------- */
+let pubHls = null;
+function attachHls(video, url) {
+  if (pubHls) { pubHls.destroy(); pubHls = null; }
+  if (window.Hls && Hls.isSupported()) {
+    pubHls = new Hls({ lowLatencyMode: false, enableWorker: true });
+    pubHls.loadSource(url); pubHls.attachMedia(video);
+    pubHls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+    pubHls.on(Hls.Events.ERROR, (_e, data) => { if (data.fatal) video.pause(); });
+  } else { video.src = url; video.play().catch(() => {}); }
+}
+async function loadPublicPreview() {
+  try {
+    const d = await api('public/overview');
+    $('#pubTicker').textContent = (d.ticker.length ? d.ticker.join('   ◆   ') : 'Belum ada peringatan HIGH ke atas. Sistem memantau seluruh Indonesia.') + '   ◆   ';
+    $('#pubKpis').innerHTML = [
+      ['Total Insiden', d.stats.total], ['Ancaman HIGH+', d.stats.highPlus],
+      ['Antrean Verifikasi', d.stats.pending], ['Hotspot / Kebakaran', d.stats.fires],
+      ['CCTV Live Terdaftar', d.stats.cameras], ['Wilayah & Sensor TMA', d.sensors.length],
+    ].map(([l, v]) => `<div class="kpi"><div class="k-label">${l}</div><div class="k-val mono">${v}</div><div class="k-note">Diperbarui ${fmt(d.time)}</div></div>`).join('');
+    $('#pubIncidents').innerHTML = d.incidents.length ? `<table><thead><tr><th>Kode</th><th>Waktu</th><th>Judul</th><th>Kategori</th><th>Keparahan</th><th>Wilayah</th><th>Sumber</th></tr></thead><tbody>` +
+      d.incidents.slice(0, 12).map((i) => `<tr><td class="mono gold-text">${esc(i.code)}</td><td class="mono muted">${fmt(i.occurred_at)}</td><td><b>${esc(i.title)}</b></td><td>${catLabel[i.category] || i.category}</td><td>${pill(i.severity)}</td><td>${esc(i.region)}</td><td class="muted" style="font-size:10px">${esc(i.source)}</td></tr>`).join('') + '</tbody></table>'
+      : '<div class="empty">Belum ada insiden.</div>';
+
+    if (!state.pubMap) {
+      state.pubMap = L.map('pubMap', { zoomControl: false }).setView([-6.2, 106.85], 5);
+      L.control.zoom({ position: 'bottomright' }).addTo(state.pubMap);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(state.pubMap);
+    }
+    state.pubMap.eachLayer((l) => { if (l.msc) state.pubMap.removeLayer(l); });
+    for (const i of d.incidents) {
+      if (!Number.isFinite(i.lat) || !Number.isFinite(i.lng)) continue;
+      const color = sevColor[i.severity] || '#e3b04b';
+      const m = L.circleMarker([i.lat, i.lng], { radius: 5 + (sevRank[i.severity] || 1), color, fillColor: color, fillOpacity: .35, weight: 1.5 });
+      m.msc = true;
+      m.bindPopup(`<b>${esc(i.code)} · ${esc(i.severity)}</b><br>${esc(i.title)}<br><span style="color:#aaa">${esc(i.region)} · ${esc(i.source)}</span>`).addTo(state.pubMap);
+    }
+    for (const a of d.assets) {
+      const m = L.circleMarker([a.lat, a.lng], { radius: 5, color: '#fff', fillColor: '#c9a24b', fillOpacity: 1, weight: 2 });
+      m.msc = true; m.bindPopup(`<b>${esc(a.name)}</b><br>${esc(a.type)} · ${esc(a.region)}`).addTo(state.pubMap);
+    }
+    setTimeout(() => state.pubMap.invalidateSize(), 100);
+
+    const liveCams = d.cameras.filter((c) => c.url && c.type === 'hls');
+    $('#pubCamList').innerHTML = liveCams.map((c, n) => `<button class="cam-tile ${n === 0 ? 'active' : ''}" onclick="playPubCam('${esc(c.id)}')"><b><i class="rec-dot"></i>${esc(c.name)}</b><small>${esc(c.region)} · HLS LIVE</small></button>`).join('') || '<div class="empty">Belum ada kamera publik.</div>';
+    state.data.pubCams = liveCams;
+    if (liveCams.length) playPubCam(liveCams[0].id);
+    else $('#pubVideo').style.display = 'none';
+  } catch (e) { console.warn('Public preview', e); }
+}
+window.playPubCam = (id) => {
+  const c = (state.data.pubCams || []).find((x) => x.id === id);
+  if (!c) return;
+  $$('#pubCamList .cam-tile').forEach((b) => b.classList.toggle('active', b.textContent.includes(c.name)));
+  attachHls($('#pubVideo'), c.url);
+};
+$('#pubLoginBtn').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+
 /* ---------- Boot ---------- */
 async function boot() {
   try {
@@ -729,6 +794,7 @@ async function boot() {
     document.title = `${info.name} — ${info.tagline}`;
     $('#heroDesc').textContent = info.description;
   } catch {}
+  loadPublicPreview();
   if (state.token) {
     try { const r = await api('auth/me'); enterApp(r.user, state.token); return; } catch { state.token = ''; localStorage.removeItem('msc_token'); }
   }

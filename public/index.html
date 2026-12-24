@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/vendor/leaflet.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -72,6 +72,25 @@
       </form>
       <div class="auth-foot">Media Survaillence Center · Terhubung di semua perangkat<br>Data terenkripsi &amp; diproses secara lokal</div>
     </div>
+  </div>
+
+  <!-- Pratinjau langsung data intelijen (terlihat publik sebelum login) -->
+  <div class="public-live">
+    <div class="public-live-head">
+      <div><div class="eyebrow">Live Intelligence Feed · Publik</div><h3>Pusat Komando dalam Aksi</h3></div>
+      <div class="status-line"><i class="dot"></i> DATA LIVE · BMKG · USGS · GDACS · CCTV</div>
+    </div>
+    <div class="ticker"><div class="tag">Ancaman Nasional</div><div class="track"><span id="pubTicker">Memuat intelijen langsung…</span></div></div>
+    <div class="pub-kpis" id="pubKpis"></div>
+    <div class="pub-grid">
+      <div class="card"><div class="card-title"><h3>Live Tactical Map</h3><span class="eyebrow">Insiden &amp; Aset GPS</span></div><div id="pubMap"></div></div>
+      <div class="card"><div class="card-title"><h3>CCTV Live — JORR / Tanjung Priok</h3><span class="status-line"><i class="dot"></i> STREAM PUBLIK</span></div>
+        <div class="pub-cctv"><video id="pubVideo" autoplay muted playsinline controls></video></div>
+        <div class="cam-list" id="pubCamList" style="margin-top:12px;max-height:180px"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:18px"><div class="card-title"><h3>Insiden Terkini</h3><span class="eyebrow">Pipeline Scout → Analyst → Verifier</span></div><div id="pubIncidents" class="table-wrap"></div></div>
+    <div class="public-cta"><span>Sudah memiliki akun? Masuk di atas untuk mengakses seluruh modul komando, verifikasi, AI Librarian, PTT &amp; SITREP.</span><button class="btn btn-gold" id="pubLoginBtn" type="button">Masuk / Daftar</button></div>
   </div>
 </section>
 
@@ -188,7 +207,7 @@
       <!-- CCTV -->
       <section class="view" id="view-cctv">
         <div class="view-head"><div><div class="eyebrow">Visual Verification</div><h2>CCTV Wall</h2><p>Verifikasi visual di sekitar insiden · link CCTV terdekat otomatis di notifikasi HIGH+</p></div>
-          <div class="actions"><button class="btn btn-gold" id="btnAddCam">+ Tambah Kamera</button></div></div>
+          <div class="actions"><button class="btn" id="btnSyncCams">↻ Sinkron CCTV Publik</button><button class="btn btn-gold" id="btnAddCam">+ Tambah Kamera</button></div></div>
         <div class="cctv-layout">
           <div>
             <div class="cctv-stage" id="cctvStage">
@@ -296,9 +315,9 @@
 <div id="modalHost"></div>
 <div id="toastHost"></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<script src="/vendor/leaflet.js"></script>
+<script src="/vendor/chart.umd.min.js"></script>
+<script src="/vendor/hls.min.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -22,10 +22,38 @@ export async function onRequest(context) {
       const s = await getSettings(env.DB);
       return json({
         name: s.org_name || 'Media Survaillence Center',
-        tagline: s.tagline || '',
+        tagline: s.tagline || 'Integrated Security & Intelligence Operations Center',
         description: s.description || '',
         logo: '/assets/logo.jpeg',
         version: '1.0.0',
+      });
+    }
+
+    // Pratinjau intelijen langsung (tanpa login) agar halaman publik tidak kosong
+    if (path === 'public/overview' && method === 'GET') {
+      const [inc, cams, sens, assets] = await Promise.all([
+        env.DB.prepare("SELECT * FROM incidents WHERE status != 'rejected' ORDER BY occurred_at DESC LIMIT 60").all(),
+        env.DB.prepare('SELECT * FROM cameras ORDER BY name').all(),
+        env.DB.prepare('SELECT * FROM sensor_readings ORDER BY recorded_at DESC LIMIT 40').all(),
+        env.DB.prepare('SELECT * FROM assets').all(),
+      ]);
+      const rows = inc.results || [];
+      const latestSensors = ['Katulampa', 'Cikeas', 'Cisadane', 'Muara']
+        .map((st) => (sens.results || []).find((r) => r.station === st)).filter(Boolean);
+      return json({
+        incidents: rows,
+        cameras: cams.results || [],
+        sensors: latestSensors,
+        assets: assets.results || [],
+        stats: {
+          total: rows.length,
+          highPlus: rows.filter((i) => severityRank(i.severity) >= 3).length,
+          pending: rows.filter((i) => i.status === 'pending').length,
+          fires: rows.filter((i) => i.category === 'fire').length,
+          cameras: (cams.results || []).length,
+        },
+        ticker: rows.filter((i) => severityRank(i.severity) >= 3).slice(0, 8).map((i) => `${i.severity} · ${i.region} · ${i.title}`),
+        time: nowISO(),
       });
     }
 
@@ -88,6 +116,10 @@ export async function onRequest(context) {
 
     // ================= DASHBOARD =================
     if (path === 'dashboard' && method === 'GET') {
+      const totalInc = await env.DB.prepare('SELECT COUNT(*) AS c FROM incidents').first();
+      if (totalInc.c < 5) {
+        try { await runIngest(env, env.DB, user); } catch (e) { console.warn('[MSC auto-ingest]', e.message); }
+      }
       const [incidents, sensors, notifications, assets, cameras, reports] = await Promise.all([
         env.DB.prepare('SELECT * FROM incidents ORDER BY occurred_at DESC LIMIT 250').all(),
         env.DB.prepare('SELECT * FROM sensor_readings ORDER BY recorded_at DESC LIMIT 40').all(),
@@ -259,6 +291,27 @@ export async function onRequest(context) {
     if (path === 'cameras' && method === 'GET') {
       return json({ cameras: (await env.DB.prepare('SELECT * FROM cameras ORDER BY name').all()).results || [] });
     }
+    // Sinkronisasi kamera CCTV publik Indonesia yang terverifikasi live (HLS)
+    if (path === 'cameras/sync' && (method === 'POST' || method === 'GET')) {
+      const PUBLIC_CAMS = [
+        { name: 'CCTV JORR W1 — KM 7+950 B', region: 'Jakarta Barat', lat: -6.1872261, lng: 106.730582, url: 'https://cctvjorrw1.com/KM/7+950B.m3u8' },
+        { name: 'CCTV JORR W1 — KM 4+380 B', region: 'Jakarta Barat', lat: -6.2162449, lng: 106.7440975, url: 'https://cctvjorrw1.com/JLB/KM4+380B.m3u8' },
+        { name: 'CCTV JORR S — KM 33+400', region: 'Depok / Jakarta Selatan', lat: -6.3057993, lng: 106.8836701, url: 'https://pub2.hk-opt.com/LiveApp/streams/805476032194386565347579.m3u8' },
+        { name: 'CCTV JORR S — KM 27+250', region: 'Jakarta Selatan', lat: -6.2993861, lng: 106.8331354, url: 'https://pub2.hk-opt.com/LiveApp/streams/965292045493317236595034.m3u8' },
+        { name: 'CCTV Akses Tanjung Priok — KM 63+000 B', region: 'Jakarta Utara', lat: -6.1086688, lng: 106.9057836, url: 'https://pub2.hk-opt.com/LiveApp/streams/131194518355658410125310.m3u8' },
+        { name: 'CCTV Akses Tanjung Priok — KM 60+000 A', region: 'Jakarta Utara', lat: -6.1245894, lng: 106.9275809, url: 'https://pub2.hk-opt.com/LiveApp/streams/062223762734246730973930.m3u8' },
+      ];
+      let added = 0;
+      for (const c of PUBLIC_CAMS) {
+        const exists = await env.DB.prepare('SELECT id FROM cameras WHERE name = ?').bind(c.name).first();
+        if (exists) continue;
+        await env.DB.prepare('INSERT INTO cameras (id, name, region, lat, lng, url, type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(uid('cam'), c.name, c.region, c.lat, c.lng, c.url, 'hls', 'online', nowISO()).run();
+        added++;
+      }
+      await audit(env.DB, user, 'SYNC_PUBLIC_CCTV', 'camera', '', `${PUBLIC_CAMS.length} kamera publik, ${added} baru`);
+      return json({ ok: true, total: PUBLIC_CAMS.length, added, cameras: (await env.DB.prepare('SELECT * FROM cameras ORDER BY name').all()).results || [] });
+    }
     if (path === 'cameras' && method === 'POST') {
       if (!operator) return fail('Akses ditolak.', 403);
       const b = await readBody(request);
@@ -328,15 +381,35 @@ export async function onRequest(context) {
     }
     if (path === 'weather' && method === 'GET') {
       const cities = [
-        ['Jakarta', -6.2088, 106.8456], ['Bogor', -6.5971, 106.8060], ['Bandung', -6.9175, 107.6191],
-        ['Semarang', -6.9667, 110.4167], ['Surabaya', -7.2575, 112.7521], ['Medan', 3.5952, 98.6722],
+        { city: 'Jakarta Pusat', lat: -6.1944, lng: 106.8229, adm4: '31.71.01.1001' },
+        { city: 'Jakarta Selatan', lat: -6.2255, lng: 106.8095, adm4: '31.71.04.1001' },
+        { city: 'Bogor', lat: -6.5971, lng: 106.8060, adm4: '32.01.01.1001' },
+        { city: 'Bandung', lat: -6.9175, lng: 107.6191, adm4: '32.73.01.1001' },
+        { city: 'Surabaya', lat: -7.2575, lng: 112.7521, adm4: '35.78.01.1001' },
+        { city: 'Medan', lat: 3.5952, lng: 98.6722, adm4: '12.71.01.1001' },
+        { city: 'Makassar', lat: -5.1477, lng: 119.4327, adm4: '73.71.01.1001' },
+        { city: 'Semarang', lat: -6.9667, lng: 110.4167, adm4: '' },
       ];
-      const out = await Promise.all(cities.map(async ([name, lat, lng]) => {
+      const out = await Promise.all(cities.map(async (c) => {
+        if (c.adm4) {
+          try {
+            const res = await safeFetch(`https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${c.adm4}`, {}, 5000);
+            if (res.ok) {
+              const w = (await res.json())?.data?.[0]?.cuaca?.[0]?.[0];
+              if (w) return {
+                city: c.city, lat: c.lat, lng: c.lng, source: 'BMKG',
+                temperature_2m: Number(w.t), wind_speed_10m: Number(w.ws),
+                precipitation: /hujan/i.test(w.weather_desc || '') ? 12 : 0,
+                weather_desc: w.weather_desc || '-', humidity: Number(w.hu),
+              };
+            }
+          } catch { /* fallback open-meteo */ }
+        }
         try {
-          const res = await safeFetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,wind_speed_10m,precipitation,weather_code&timezone=Asia%2FJakarta`, {}, 5000);
+          const res = await safeFetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&current=temperature_2m,wind_speed_10m,precipitation,weather_code&timezone=Asia%2FJakarta`, {}, 5000);
           const d = await res.json();
-          return { city: name, lat, lng, ...(d.current || {}) };
-        } catch { return { city: name, lat, lng, unavailable: true }; }
+          return { city: c.city, lat: c.lat, lng: c.lng, source: 'Open-Meteo', ...(d.current || {}) };
+        } catch { return { city: c.city, lat: c.lat, lng: c.lng, unavailable: true }; }
       }));
       return json({ weather: out });
     }
