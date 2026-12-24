@@ -78,17 +78,19 @@
   <div class="public-live">
     <div class="public-live-head">
       <div><div class="eyebrow">Live Intelligence Feed · Publik</div><h3>Pusat Komando dalam Aksi</h3></div>
-      <div class="status-line"><i class="dot"></i> DATA LIVE · BMKG · USGS · GDACS · CCTV</div>
+      <div class="status-line"><i class="dot"></i> DATA LIVE · BMKG · USGS · GDACS · TRAFIK.LIVE · BERITA NASIONAL</div>
     </div>
     <div class="ticker"><div class="tag">Ancaman Nasional</div><div class="track"><span id="pubTicker">Memuat intelijen langsung…</span></div></div>
     <div class="pub-kpis" id="pubKpis"></div>
     <div class="pub-grid">
-      <div class="card"><div class="card-title"><h3>Live Tactical Map</h3><span class="eyebrow">Insiden &amp; Aset GPS</span></div><div id="pubMap"></div></div>
-      <div class="card"><div class="card-title"><h3>CCTV Live — JORR / Tanjung Priok</h3><span class="status-line"><i class="dot"></i> STREAM PUBLIK</span></div>
+      <div class="card"><div class="card-title"><h3>Live Tactical Map</h3><div class="basemap-switch" data-map="pubMap"><button type="button" data-bm="dark" class="active">Gelap</button><button type="button" data-bm="satellite">Satelit</button><button type="button" data-bm="street">Jalan</button></div></div><div id="pubMap"></div></div>
+      <div class="card"><div class="card-title"><h3>CCTV Live — Seluruh Indonesia</h3><span class="status-line"><i class="dot"></i> <span id="pubCamCatalog">TRAFIK.LIVE</span></span></div>
         <div class="pub-cctv"><video id="pubVideo" autoplay muted playsinline controls></video></div>
-        <div class="cam-list" id="pubCamList" style="margin-top:12px;max-height:180px"></div>
+        <div class="group-tabs" id="pubRegionTabs"></div>
+        <div class="cam-list" id="pubCamList" style="margin-top:10px;max-height:190px"></div>
       </div>
     </div>
+    <div class="card" style="margin-top:18px"><div class="card-title"><h3>Berita Nasional Real-Time</h3><span class="eyebrow">Antara · CNN Indonesia · CNBC · Google News</span></div><div id="pubNews" class="news-grid"></div></div>
     <div class="card" style="margin-top:18px"><div class="card-title"><h3>Insiden Terkini</h3><span class="eyebrow">Pipeline Scout → Analyst → Verifier</span></div><div id="pubIncidents" class="table-wrap"></div></div>
     <div class="public-cta"><span>Sudah memiliki akun? Masuk di atas untuk mengakses seluruh modul komando, verifikasi, AI Librarian, PTT &amp; SITREP.</span><button class="btn btn-gold" id="pubLoginBtn" type="button">Masuk / Daftar</button></div>
   </div>
@@ -106,10 +108,13 @@
       <button class="nav-item active" data-view="overview"><svg viewBox="0 0 24 24"><path d="M3 12l9-9 9 9M5 10v10h14V10"/></svg>Beranda &amp; Peta Taktis</button>
       <button class="nav-item" data-view="incidents"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Intelijen Insiden</button>
       <button class="nav-item" data-view="verification"><svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>Verification Queue <span class="nav-badge" id="badgePending">0</span></button>
-      <div class="nav-section">Pemantauan</div>
-      <button class="nav-item" data-view="proximity"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Proximity &amp; Aset GPS</button>
+      <div class="nav-section">Pemantauan Nasional</div>
+      <button class="nav-item" data-view="cctv"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>CCTV &amp; Peta Wilayah</button>
       <button class="nav-item" data-view="satellite"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Satelit, Cuaca &amp; TMA</button>
-      <button class="nav-item" data-view="cctv"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/></svg>CCTV Wall</button>
+      <button class="nav-item" data-view="news"><svg viewBox="0 0 24 24"><path d="M4 5h13v14H4zM17 8h3v11H4M7 9h7M7 13h7M7 17h5"/></svg>Berita Nasional Real-Time</button>
+      <div class="nav-section">Operasional &amp; Aset</div>
+      <button class="nav-item" data-view="logbook"><svg viewBox="0 0 24 24"><path d="M5 3h12a2 2 0 0 1 2 2v16H7a2 2 0 0 1-2-2zM9 8h7M9 12h7M9 16h5"/></svg>Daily Log Book</button>
+      <button class="nav-item" data-view="proximity"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Proximity &amp; Aset GPS</button>
       <div class="nav-section">AI &amp; Komunikasi</div>
       <button class="nav-item" data-view="ai"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1-5a8 8 0 1 1 17-5z"/></svg>AI Librarian</button>
       <button class="nav-item" data-view="comms"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 1 1-6 0V5a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v4"/></svg>WebRTC PTT &amp; Siaran</button>
@@ -149,7 +154,7 @@
         <div class="ticker"><div class="tag">Ancaman Nasional</div><div class="track"><span id="tickerText">Memuat intelijen…</span></div></div>
         <div class="kpi-grid" id="kpiGrid"></div>
         <div class="grid-2">
-          <div class="card"><div class="card-title"><h3>Live Tactical Map</h3><span class="status-line"><i class="dot"></i> LIVE</span></div><div id="map"></div></div>
+          <div class="card"><div class="card-title"><h3>Live Tactical Map</h3><div class="basemap-switch" data-map="map"><button type="button" data-bm="dark" class="active">Gelap</button><button type="button" data-bm="satellite">Satelit</button><button type="button" data-bm="street">Jalan</button></div></div><div id="map"></div></div>
           <div class="card"><div class="card-title"><h3>HUD Intelligence</h3><span class="eyebrow">Top prioritas</span></div>
             <div class="eyebrow" style="margin:4px 0 6px">Top 10 Kebakaran Aktif</div><div id="hudFires"></div>
             <div class="divider"></div><div class="eyebrow" style="margin-bottom:8px">Sensor TMA Terkini</div><div id="hudSensors"></div>
@@ -204,22 +209,55 @@
         </div>
       </section>
 
-      <!-- CCTV -->
+      <!-- CCTV & PETA WILAYAH -->
       <section class="view" id="view-cctv">
-        <div class="view-head"><div><div class="eyebrow">Visual Verification</div><h2>CCTV Wall</h2><p>Verifikasi visual di sekitar insiden · link CCTV terdekat otomatis di notifikasi HIGH+</p></div>
-          <div class="actions"><button class="btn" id="btnSyncCams">↻ Sinkron CCTV Publik</button><button class="btn btn-gold" id="btnAddCam">+ Tambah Kamera</button></div></div>
+        <div class="view-head"><div><div class="eyebrow">Visual Verification · trafik.live</div><h2>CCTV &amp; Peta Wilayah</h2><p>Kamera lalu lintas/keamanan live seluruh Indonesia · link CCTV terdekat otomatis di notifikasi HIGH+</p></div>
+          <div class="actions"><button class="btn" id="btnSyncCams">↻ Sinkron +40 Kamera</button><button class="btn btn-gold" id="btnAddCam">+ Tambah Kamera</button></div></div>
+        <div class="cctv-status" id="cctvStatus">Memuat direktori kamera…</div>
+        <div class="group-tabs" id="cctvRegionTabs"></div>
         <div class="cctv-layout">
           <div>
             <div class="cctv-stage" id="cctvStage">
               <canvas id="cctvCanvas" width="960" height="540"></canvas>
               <video id="cctvVideo" class="hidden" autoplay muted playsinline controls></video>
               <img id="cctvImg" class="hidden" alt="CCTV Feed">
-              <div class="cctv-overlay"><span class="cctv-badge" id="cctvTitle"><i class="rec-dot"></i> PILIH KAMERA</span><span class="cctv-badge" id="cctvMeta">LIVE · SIMULATED</span></div>
+              <div class="cctv-overlay"><span class="cctv-badge" id="cctvTitle"><i class="rec-dot"></i> PILIH KAMERA</span><span class="cctv-badge" id="cctvMeta">LIVE</span></div>
             </div>
             <div class="card" style="margin-top:14px"><div class="card-title"><h3 id="camDetailName">Detail Kamera</h3><span class="eyebrow" id="camDetailRegion"></span></div><div id="camDetail" class="muted" style="font-size:12px;line-height:1.7"></div></div>
+            <div class="card" style="margin-top:14px"><div class="card-title"><h3>Peta CCTV Live</h3><div class="basemap-switch" data-map="cctvMap"><button type="button" data-bm="dark" class="active">Gelap</button><button type="button" data-bm="satellite">Satelit</button><button type="button" data-bm="street">Jalan</button></div></div><div id="cctvMap" style="height:320px;border-radius:10px;overflow:hidden"></div></div>
           </div>
-          <div class="card"><div class="card-title"><h3>Direktori Kamera</h3><span class="eyebrow" id="camCount"></span></div><div class="cam-list" id="camList"></div></div>
+          <div class="card"><div class="card-title"><h3>Direktori Kamera per Wilayah</h3><span class="eyebrow" id="camCount"></span></div>
+            <input class="input" id="camSearch" placeholder="Cari kamera, wilayah, sumber…" style="margin-bottom:12px">
+            <div class="cam-list" id="camList"></div>
+          </div>
         </div>
+      </section>
+
+      <!-- REAL-TIME NATIONAL NEWS -->
+      <section class="view" id="view-news">
+        <div class="view-head"><div><div class="eyebrow">Real-Time National News</div><h2>Berita Nasional Real-Time</h2><p>Antara, CNN Indonesia, CNBC Indonesia &amp; Google News · pencarian keyword &amp; konversi ke insiden</p></div>
+          <div class="actions"><button class="btn btn-gold" id="btnRefreshNews">↻ Perbarui Berita</button></div></div>
+        <div class="filters">
+          <input class="input" id="newsQ" placeholder="Cari keyword berita, wilayah, sumber…">
+          <select class="select" id="newsCat"><option value="all">Semua Kategori</option></select>
+          <select class="select" id="newsSource"><option value="all">Semua Sumber</option></select>
+          <button class="btn" id="btnNewsSearch" type="button">⌕ Cari &amp; Scan</button>
+        </div>
+        <div class="news-stats" id="newsStats"></div>
+        <div id="newsGroups"></div>
+      </section>
+
+      <!-- DAILY LOG BOOK -->
+      <section class="view" id="view-logbook">
+        <div class="view-head"><div><div class="eyebrow">Operational Record</div><h2>Daily Log Book</h2><p>Catatan harian operasional SOC · tersinkron lintas perangkat</p></div>
+          <div class="actions"><button class="btn" id="btnExportLogs" type="button">⬇ Ekspor CSV</button><button class="btn" id="btnPrintLogs" type="button">Cetak</button><button class="btn btn-gold" id="btnAddLog" type="button">+ Entri Baru</button></div></div>
+        <div class="filters">
+          <input class="input" id="logQ" placeholder="Cari kode, judul, operator, lokasi…">
+          <input class="input" id="logDate" type="date">
+          <select class="select" id="logCat"><option value="all">Semua Kategori</option><option value="insiden">Insiden</option><option value="verifikasi">Verifikasi</option><option value="cctv">CCTV</option><option value="sensor">Sensor</option><option value="siaran">Siaran</option><option value="operasional">Operasional</option></select>
+          <select class="select" id="logStatus"><option value="all">Semua Status</option><option value="selesai">Selesai</option><option value="berjalan">Berjalan</option><option value="tindak_lanjut">Tindak Lanjut</option></select>
+        </div>
+        <div id="logGroups"></div>
       </section>
 
       <!-- AI CHAT -->

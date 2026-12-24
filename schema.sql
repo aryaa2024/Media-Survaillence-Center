@@ -80,8 +80,54 @@ CREATE TABLE IF NOT EXISTS cameras (
   url TEXT NOT NULL DEFAULT '',
   type TEXT NOT NULL DEFAULT 'simulated',     -- simulated|hls|mjpeg|iframe
   status TEXT NOT NULL DEFAULT 'online',      -- online|offline|maintenance
+  group_name TEXT NOT NULL DEFAULT '',
+  source_name TEXT NOT NULL DEFAULT '',
+  external_id TEXT DEFAULT '',
+  verified_at TEXT DEFAULT '',
   created_at TEXT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cameras_external ON cameras(external_id);
+
+-- Berita nasional real-time (RSS Antara / CNN / CNBC / Google News Indonesia)
+CREATE TABLE IF NOT EXISTS news_articles (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'Nasional',
+  url TEXT NOT NULL UNIQUE,
+  image_url TEXT NOT NULL DEFAULT '',
+  region TEXT NOT NULL DEFAULT 'Nasional',
+  lat REAL NOT NULL DEFAULT -6.2088,
+  lng REAL NOT NULL DEFAULT 106.8456,
+  published_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_news_published ON news_articles(published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_news_category ON news_articles(category);
+
+-- Daily Log Book operasional SOC
+CREATE TABLE IF NOT EXISTS daily_logs (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  entry_date TEXT NOT NULL,                   -- YYYY-MM-DD
+  time_wib TEXT NOT NULL,                     -- HH:mm
+  operator_name TEXT NOT NULL,
+  operator_id TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'operasional', -- insiden|verifikasi|cctv|sensor|siaran|operasional
+  severity TEXT NOT NULL DEFAULT 'LOW',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  region TEXT NOT NULL DEFAULT 'Nasional',
+  status TEXT NOT NULL DEFAULT 'selesai',     -- selesai|berjalan|tindak_lanjut
+  incident_id TEXT NOT NULL DEFAULT '',
+  actions_taken TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_logs_date ON daily_logs(entry_date DESC);
+CREATE INDEX IF NOT EXISTS idx_logs_category ON daily_logs(category);
 
 CREATE TABLE IF NOT EXISTS sensor_readings (
   id TEXT PRIMARY KEY,

@@ -7,13 +7,61 @@ const sevRank = { LOW: 1, MEDIUM: 2, HIGH: 3, EXTREME: 4, CRITICAL: 5 };
 const sevColor = { LOW: '#56c596', MEDIUM: '#e3b04b', HIGH: '#f0a35e', EXTREME: '#f47b7b', CRITICAL: '#ff4d6d' };
 const catLabel = { fire: 'Kebakaran', flood: 'Banjir', earthquake: 'Gempa', weather: 'Cuaca', security: 'Keamanan', news: 'Berita' };
 
+// Basemap tanpa API key (sumber aplikasi Intel Nusantara: Esri / OpenStreetMap)
+const BASEMAPS = {
+  dark: [
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+  ],
+  satellite: [
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+  ],
+  street: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+};
+
 const state = {
   user: null, token: localStorage.getItem('msc_token') || '',
-  data: {}, map: null, assetMap: null, charts: {},
+  data: {}, map: null, assetMap: null, pubMap: null, cctvMap: null, charts: {},
+  basemap: localStorage.getItem('msc_basemap') || 'dark',
+  camRegion: 'all', pubCamRegion: 'all', camQuery: '',
   currentCam: null, camTimer: null, hls: null,
   ptt: { enabled: false, peers: {}, pc: {}, localStream: null, audioEls: {}, talking: false, seen: new Date().toISOString() },
   activeView: 'overview',
 };
+
+function addBasemap(map, mode = state.basemap) {
+  map.eachLayer((l) => { if (l.mscBase) map.removeLayer(l); });
+  const urls = BASEMAPS[mode] || BASEMAPS.dark;
+  let failed = 0;
+  urls.forEach((url, i) => {
+    const layer = L.tileLayer(url, {
+      maxZoom: i === 0 && mode === 'dark' ? 16 : 19,
+      attribution: mode === 'street' ? '&copy; OpenStreetMap' : 'Esri, HERE, Garmin, © OpenStreetMap',
+    });
+    layer.mscBase = true;
+    layer.on('tileerror', () => { if (++failed >= 3 && mode !== 'street') { setBasemap('street'); } });
+    layer.addTo(map);
+  });
+}
+function initMap(container, center, zoom) {
+  if (state[container]) return state[container];
+  const m = L.map(container, { zoomControl: false }).setView(center, zoom);
+  L.control.zoom({ position: 'bottomright' }).addTo(m);
+  addBasemap(m);
+  state[container] = m;
+  return m;
+}
+function setBasemap(mode) {
+  state.basemap = mode;
+  localStorage.setItem('msc_basemap', mode);
+  $$('.basemap-switch').forEach((sw) => $$('button', sw).forEach((b) => b.classList.toggle('active', b.dataset.bm === mode)));
+  ['map', 'assetMap', 'pubMap', 'cctvMap'].forEach((k) => { if (state[k]) addBasemap(state[k], mode); });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.basemap-switch button');
+  if (b) setBasemap(b.dataset.bm);
+});
 
 /* ---------- Helpers ---------- */
 function toast(msg, kind = '') {
@@ -106,7 +154,9 @@ const VIEW_META = {
   verification: ['Verification Queue', 'Human-in-the-Loop Control'],
   proximity: ['Proximity & Aset GPS', 'Staff & Premises Threat Mapping'],
   satellite: ['Satelit, Cuaca & TMA', 'Satellite & Sensor Integration'],
-  cctv: ['CCTV Wall', 'Live Visual Verification'],
+  cctv: ['CCTV & Peta Wilayah', 'trafik.live · Live Visual Verification'],
+  news: ['Berita Nasional Real-Time', 'Antara · CNN · CNBC · Google News'],
+  logbook: ['Daily Log Book', 'Operational Log & Audit Trail'],
   ai: ['AI Librarian', 'Local AI · RAG Strategic Analysis'],
   comms: ['WebRTC PTT & Siaran', 'Operational Communications'],
   reports: ['SITREP & Broadcast', 'Strategic Reporting & Dissemination'],
@@ -125,6 +175,8 @@ function switchView(view) {
   if (view === 'proximity') loadProximity();
   if (view === 'satellite') loadSatellite();
   if (view === 'cctv') loadCCTV();
+  if (view === 'news') loadNews();
+  if (view === 'logbook') loadLogs();
   if (view === 'ai') loadChat();
   if (view === 'comms') loadComms();
   if (view === 'reports') loadReports();
@@ -166,14 +218,10 @@ function renderNotifTable(rows) {
 }
 
 function renderTacticalMap(d) {
-  if (!state.map) {
-    state.map = L.map('map', { zoomControl: false }).setView([-6.2, 106.85], 5);
-    L.control.zoom({ position: 'bottomright' }).addTo(state.map);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap &copy; CARTO', maxZoom: 19 }).addTo(state.map);
-  }
+  state.map = initMap('map', [-6.2, 106.85], 5);
   state.map.eachLayer((l) => { if (l.mscLayer) state.map.removeLayer(l); });
   const mkLayer = (name) => { const g = L.layerGroup(); g.mscLayer = name; return g; };
-  const gInc = mkLayer('incidents'), gFire = mkLayer('fires'), gAsset = mkLayer('assets'), gPop = mkLayer('worldpop'), gLand = mkLayer('landcover');
+  const gInc = mkLayer('incidents'), gFire = mkLayer('fires'), gAsset = mkLayer('assets'), gPop = mkLayer('worldpop'), gLand = mkLayer('landcover'), gCctv = mkLayer('cctv');
   const active = d.incidents.filter((i) => i.status !== 'rejected');
   for (const i of active) {
     const color = sevColor[i.severity] || '#e3b04b';
@@ -191,9 +239,16 @@ function renderTacticalMap(d) {
     L.circleMarker([a.lat, a.lng], { radius: 5, color: '#f7f5f0', fillColor: '#c9a24b', fillOpacity: 1, weight: 2 })
       .bindPopup(`<b>${esc(a.name)}</b><br>${esc(a.type)} · ${esc(a.region)}`).addTo(gAsset);
   }
-  [gInc, gFire, gAsset, gPop, gLand].forEach((g) => g.addTo(state.map));
+  for (const c of (d.cameras || []).slice(0, 140)) {
+    if (!Number.isFinite(c.lat) || !Number.isFinite(c.lng)) continue;
+    L.circleMarker([c.lat, c.lng], { radius: 3.5, color: '#5eead4', fillColor: '#5eead4', fillOpacity: .85, weight: 1 })
+      .bindPopup(`<b><i class="rec-dot"></i> ${esc(c.name)}</b><br>${esc(c.group_name || c.region)}<br><button class="btn btn-sm" onclick="openCameraById('${esc(c.id)}')">Tonton CCTV</button>`)
+      .addTo(gCctv);
+  }
+  [gInc, gFire, gAsset, gCctv, gPop, gLand].forEach((g) => g.addTo(state.map));
   L.control.layers(null, {
     'Insiden AI': gInc, 'Hotspot NASA-VIIRS': gFire, 'Aset GPS': gAsset,
+    'CCTV Live (trafik.live)': gCctv,
     'Kepadatan Penduduk (WorldPop)': gPop, 'Luas Lahan (Sentinel-2/Landsat)': gLand,
   }, { collapsed: true, position: 'topright' }).addTo(state.map);
   // hapus control layer lama duplikat
@@ -353,11 +408,7 @@ async function loadProximity() {
       ${x.asset.type === 'staff' || x.inDangerZone ? `<div style="margin-top:6px"><button class="btn btn-sm" onclick="notifyAsset('${esc(x.asset.id)}')">Kirim Notifikasi</button></div>` : ''}
     </div></div>`).join('') || '<div class="empty">Belum ada aset terdaftar.</div>';
 
-  if (!state.assetMap) {
-    state.assetMap = L.map('assetMap', { zoomControl: false }).setView([-6.2, 106.85], 6);
-    L.control.zoom({ position: 'bottomright' }).addTo(state.assetMap);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(state.assetMap);
-  }
+  state.assetMap = initMap('assetMap', [-6.2, 106.85], 6);
   state.assetMap.eachLayer((l) => { if (l.msc) state.assetMap.removeLayer(l); });
   const threats = (await api('incidents?status=pending')).incidents;
   for (const i of threats.filter((x) => sevRank[x.severity] >= 3)) {
@@ -417,26 +468,78 @@ $('#btnRefreshSensors').onclick = async () => {
   try { await api('ingest/run', { method: 'POST', body: JSON.stringify({}) }); toast('Data sensor & intelijen diperbarui.', 'ok'); loadSatellite(); } catch (e) { toast(e.message, 'err'); }
 };
 
-/* ---------- CCTV ---------- */
+/* ---------- CCTV & PETA WILAYAH (trafik.live) ---------- */
+function groupByKey(rows, key) {
+  const map = new Map();
+  for (const r of rows) {
+    const k = r[key] || r.region || 'Lainnya';
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(r);
+  }
+  return map;
+}
+function renderRegionTabs(groups, el, active, onPick) {
+  const entries = [...groups.entries()];
+  const total = entries.reduce((a, [, v]) => a + v.length, 0);
+  el.innerHTML = `<button type="button" class="group-tab ${active === 'all' ? 'active' : ''}" data-region="all">Semua Wilayah <span>${total}</span></button>` +
+    entries.map(([k, v]) => `<button type="button" class="group-tab ${active === k ? 'active' : ''}" data-region="${esc(k)}">${esc(k.replace(/^trafik\.live · /, ''))} <span>${v.length}</span></button>`).join('');
+  el.onclick = (e) => { const b = e.target.closest('.group-tab'); if (b) onPick(b.dataset.region); };
+}
+function renderCamTiles(rows, activeId) {
+  return rows.map((c) => `<button type="button" class="cam-tile ${activeId === c.id ? 'active' : ''}" data-cam-id="${esc(c.id)}" onclick="openCameraById('${esc(c.id)}')">
+    <b><i class="rec-dot"></i>${esc(c.name)}</b><small>${esc(c.source_name || c.group_name || c.region)} · ${esc(c.type.toUpperCase())}</small></button>`).join('');
+}
+function renderCctvMap(cameras) {
+  state.cctvMap = initMap('cctvMap', [-6.8, 110.5], 5);
+  state.cctvMap.eachLayer((l) => { if (l.msc) state.cctvMap.removeLayer(l); });
+  const colors = { 'Jakarta & Bodetabek': '#c9a24b', 'Bandung & Jawa Barat': '#f0a35e', 'Bali / Denpasar': '#5eead4', 'Surabaya & Jawa Timur': '#ff6b8b' };
+  for (const c of cameras) {
+    if (!Number.isFinite(c.lat) || !Number.isFinite(c.lng)) continue;
+    const color = colors[c.region] || '#c9a24b';
+    const m = L.circleMarker([c.lat, c.lng], { radius: state.currentCam?.id === c.id ? 8 : 4.5, color, fillColor: color, fillOpacity: .85, weight: 1.5 });
+    m.msc = true;
+    m.bindPopup(`<b><i class="rec-dot"></i> ${esc(c.name)}</b><br>${esc(c.source_name || c.region)}<br><button class="btn btn-sm" onclick="openCameraById('${esc(c.id)}')">Tonton CCTV</button>`).addTo(state.cctvMap);
+  }
+  setTimeout(() => state.cctvMap.invalidateSize(), 80);
+}
 async function loadCCTV() {
-  const { cameras } = await api('cameras');
+  const { cameras, catalogTotal, lastSync } = await api('cameras');
   state.data.cameras = cameras;
-  $('#camCount').textContent = `${cameras.length} TITIK TERDAFTAR`;
-  $('#camList').innerHTML = cameras.map((c) => `<button class="cam-tile ${state.currentCam?.id === c.id ? 'active' : ''}" onclick="openCameraById('${esc(c.id)}')">
-    <b><i class="rec-dot"></i>${esc(c.name)}</b><small>${esc(c.region)} · ${esc(c.type.toUpperCase())} · ${esc(c.status)}</small></button>`).join('');
+  const groups = groupByKey(cameras, 'group_name');
+  $('#camCount').textContent = `${cameras.length} LIVE · ${catalogTotal || cameras.length} KATALOG`;
+  $('#cctvStatus').innerHTML = `<i class="dot"></i> <b>${cameras.length} kamera HLS aktif terverifikasi</b> dari katalog <b>${catalogTotal || cameras.length} titik</b> trafik.live (Jakarta/Bodetabek, Bandung, Bali, Surabaya) · sinkron terakhir ${fmt(lastSync)} · klik kamera di peta atau direktori untuk streaming`;
+  renderRegionTabs(groups, $('#cctvRegionTabs'), state.camRegion, (reg) => { state.camRegion = reg; loadCCTV(); });
+  const q = state.camQuery.trim().toLowerCase();
+  const filtered = cameras.filter((c) => (state.camRegion === 'all' || (c.group_name || c.region) === state.camRegion) &&
+    (!q || `${c.name} ${c.region} ${c.source_name || ''} ${c.sub || ''}`.toLowerCase().includes(q)));
+  const byGroup = groupByKey(filtered, 'group_name');
+  let html = '';
+  for (const [g, rows] of byGroup) {
+    html += `<div class="cam-group"><div class="cam-group-head">${esc(g.replace(/^trafik\.live · /, ''))} <span>${rows.length} kamera</span></div>`;
+    for (const [src, list] of groupByKey(rows, 'source_name')) {
+      html += `<div class="cam-subhead">${esc(src)} <span>${list.length}</span></div><div class="cam-list">${renderCamTiles(list, state.currentCam?.id)}</div>`;
+    }
+    html += '</div>';
+  }
+  $('#camList').innerHTML = html || '<div class="empty">Tidak ada kamera yang cocok.</div>';
+  renderCctvMap(filtered);
   if (!state.currentCam && cameras.length) openCameraById(cameras[0].id);
 }
+$('#camSearch').addEventListener('input', (e) => { state.camQuery = e.target.value; loadCCTV().catch(() => {}); });
 window.openCameraById = (id) => {
   const c = (state.data.cameras || []).find((x) => x.id === id);
   if (!c) return;
   state.currentCam = c;
-  $$('.cam-tile').forEach((b) => b.classList.toggle('active', b.textContent.includes(c.name)));
+  $$('#camList .cam-tile, #pubCamList .cam-tile').forEach((b) => b.classList.toggle('active', b.dataset.camId === c.id));
   $('#cctvTitle').innerHTML = `<i class="rec-dot"></i> ${esc(c.name)}`;
   $('#cctvMeta').textContent = `${c.status.toUpperCase()} · ${c.type.toUpperCase()}`;
   $('#camDetailName').textContent = c.name;
-  $('#camDetailRegion').textContent = c.region;
-  $('#camDetail').innerHTML = `Koordinat: <span class="mono">${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}</span> · Tipe: ${esc(c.type)} · Status: ${esc(c.status)}<br>` +
-    (c.url ? `Sumber: <a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url)}</a>` : 'Feed simulasi operasional (tambahkan URL stream HLS/MJPEG/iframe pada kamera untuk sumber live nyata).');
+  $('#camDetailRegion').textContent = c.group_name || c.region;
+  $('#camDetail').innerHTML = `Wilayah: <b>${esc(c.group_name || c.region)}</b> · Sumber: <b>${esc(c.source_name || '-')}</b><br>` +
+    `Koordinat: <span class="mono">${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</span> · Tipe: ${esc(c.type)} · Status: ${esc(c.status)}<br>` +
+    (c.sub ? `Lokasi: ${esc(c.sub)}<br>` : '') +
+    (c.url ? `Sumber: <a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url)}</a>` : 'Feed simulasi operasional.');
+  if (state.cctvMap) { state.cctvMap.setView([c.lat, c.lng], Math.max(state.cctvMap.getZoom(), 12)); renderCctvMap(state.data.cameras || []); }
   stopCameraStream();
   const canvas = $('#cctvCanvas'), video = $('#cctvVideo'), img = $('#cctvImg');
   canvas.classList.add('hidden'); video.classList.add('hidden'); img.classList.add('hidden');
@@ -494,11 +597,13 @@ function startSimulatedFeed(cam) {
   draw(); state.camTimer = setInterval(draw, 120);
 }
 $('#btnSyncCams').onclick = async () => {
+  const btn = $('#btnSyncCams'); btn.disabled = true; btn.textContent = '⏳ Memverifikasi stream…';
   try {
-    const r = await api('cameras/sync', { method: 'POST', body: '{}' });
-    toast(`${r.total} kamera CCTV publik tersinkron (${r.added} baru).`, 'ok');
-    state.currentCam = null; loadCCTV();
+    const r = await api('cameras/sync', { method: 'POST', body: JSON.stringify({ budget: 40 }) });
+    toast(`Dicek ${r.checked} kandidat dari ${r.catalogTotal} titik trafik.live · ${r.verified} live · total ${r.total} kamera aktif.`, 'ok');
+    state.currentCam = null; await loadCCTV();
   } catch (e) { toast(e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = '↻ Sinkron +40 Kamera'; }
 };
 $('#btnAddCam').onclick = () => {
   const m = modal(`<h3>Tambah / Hubungkan Kamera CCTV</h3><p class="muted" style="font-size:12px">Masukkan URL stream kamera nyata (HLS .m3u8, MJPEG, atau embed iframe). Tanpa URL, kamera berjalan dengan feed simulasi.</p>
@@ -662,6 +767,124 @@ $('#btnBroadcast').onclick = async () => {
   } catch (e) { toast(e.message, 'err'); }
 };
 
+/* ---------- REAL-TIME NATIONAL NEWS ---------- */
+async function loadNews() {
+  const p = new URLSearchParams({ q: $('#newsQ').value, category: $('#newsCat').value, source: $('#newsSource').value });
+  const { news, total, categories, sources } = await api(`news?${p}`);
+  const catSel = $('#newsCat'), srcSel = $('#newsSource');
+  const keepCat = catSel.value, keepSrc = srcSel.value;
+  catSel.innerHTML = '<option value="all">Semua Kategori</option>' + categories.map((c) => `<option>${esc(c)}</option>`).join('');
+  srcSel.innerHTML = '<option value="all">Semua Sumber</option>' + sources.map((s) => `<option>${esc(s)}</option>`).join('');
+  catSel.value = keepCat; srcSel.value = keepSrc;
+  $('#newsStats').innerHTML = `<div class="kpi"><div class="k-label">Artikel Tersimpan</div><div class="k-val mono">${total}</div><div class="k-note">RSS langsung tanpa API key</div></div>
+    <div class="kpi"><div class="k-label">Sumber Aktif</div><div class="k-val mono">${sources.length}</div><div class="k-note">${esc(sources.slice(0, 3).join(' · '))}</div></div>
+    <div class="kpi"><div class="k-label">Kategori</div><div class="k-val mono">${categories.length}</div><div class="k-note">Termasuk keyword &amp; pencarian</div></div>`;
+  const groups = groupByKey(news, 'category');
+  $('#newsGroups').innerHTML = [...groups.entries()].map(([cat, rows]) => `<div class="card" style="margin-bottom:16px"><div class="card-title"><h3>${esc(cat)}</h3><span class="eyebrow">${rows.length} ARTIKEL</span></div>
+    <div class="news-grid">${rows.map((a) => `<article class="news-card">
+      <div class="news-meta"><span class="gold-text">${esc(a.source)}</span><span>${fmt(a.published_at)} · ${esc(a.region)}</span></div>
+      <h4><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></h4>
+      <p>${esc(a.summary || 'Buka tautan untuk membaca selengkapnya.')}</p>
+      <div class="news-actions"><a class="btn btn-sm" href="${esc(a.url)}" target="_blank" rel="noopener">↗ Baca Sumber</a>
+        ${state.user.role !== 'viewer' ? `<button class="btn btn-sm btn-gold" onclick="promoteNews('${esc(a.id)}')">+ Jadikan Insiden</button>` : ''}</div>
+    </article>`).join('')}</div></div>`).join('') || '<div class="card"><div class="empty">Belum ada berita. Klik Perbarui Berita.</div></div>';
+}
+['newsQ', 'newsCat', 'newsSource'].forEach((id) => { $(`#${id}`).addEventListener('input', () => loadNews().catch((e) => toast(e.message, 'err'))); });
+$('#btnRefreshNews').onclick = async () => {
+  const btn = $('#btnRefreshNews'); btn.disabled = true; btn.textContent = '⏳ Memuat RSS…';
+  try { const r = await api('news/refresh', { method: 'POST', body: '{}' }); toast(`${r.scanned} artikel dipindai, ${r.added} berita baru ditambahkan.`, 'ok'); await loadNews(); }
+  catch (e) { toast(e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = '↻ Perbarui Berita'; }
+};
+$('#btnNewsSearch').onclick = async () => {
+  const keyword = $('#newsQ').value.trim();
+  if (!keyword) return toast('Masukkan keyword pencarian berita terlebih dahulu.', 'err');
+  try {
+    const r = await api('news/search', { method: 'POST', body: JSON.stringify({ keyword, pushToIncidents: true }) });
+    toast(`Pencarian "${keyword}": ${r.scanned} artikel, ${r.added} baru, ${r.incidentsAdded || 0} masuk antrean insiden.`, 'ok');
+    await loadNews();
+  } catch (e) { toast(e.message, 'err'); }
+};
+window.promoteNews = async (id) => {
+  try { const r = await api(`news/promote/${id}`, { method: 'POST', body: '{}' }); toast(`Berita masuk Verification Queue sebagai ${r.code} (${r.severity}).`, 'ok'); }
+  catch (e) { toast(e.message, 'err'); }
+};
+
+/* ---------- DAILY LOG BOOK ---------- */
+async function loadLogs() {
+  const p = new URLSearchParams({ q: $('#logQ').value, date: $('#logDate').value, category: $('#logCat').value, status: $('#logStatus').value });
+  const { logs } = await api(`logs?${p}`);
+  state.data.logs = logs;
+  const groups = groupByKey(logs, 'entry_date');
+  $('#logGroups').innerHTML = [...groups.entries()].map(([date, rows]) => `<div class="card" style="margin-bottom:16px"><div class="card-title"><h3>${esc(date)}</h3><span class="eyebrow">${rows.length} ENTRI</span></div>
+    <div class="log-list">${rows.map((l) => `<div class="log-entry">
+      <div class="log-head"><span class="mono gold-text">${esc(l.code)}</span><span class="mono muted">${esc(l.time_wib)} WIB</span>${pill(l.severity)}<span class="pill">${esc(l.category)}</span>${pill(l.status, l.status === 'selesai' ? 'confirmed' : l.status === 'tindak_lanjut' ? 'HIGH' : 'MEDIUM')}</div>
+      <h4>${esc(l.title)}</h4>
+      ${l.description ? `<p>${esc(l.description)}</p>` : ''}
+      <div class="log-foot"><span>Oleh <b>${esc(l.operator_name)}</b> · ${esc(l.region)}${l.location ? ` · ${esc(l.location)}` : ''}${l.incident_id ? ` · Insiden <b>${esc(l.incident_id)}</b>` : ''}</span>
+        ${l.actions_taken ? `<span>Tindakan: ${esc(l.actions_taken)}</span>` : ''}
+        <span class="log-actions">${state.user.role !== 'viewer' ? `<button class="btn btn-sm" onclick="editLog('${esc(l.id)}')">Edit</button>` : ''}
+          ${(state.user.role === 'admin' || l.operator_name === state.user.name) ? `<button class="btn btn-danger btn-sm" onclick="deleteLog('${esc(l.id)}')">Hapus</button>` : ''}</span></div>
+    </div>`).join('')}</div></div>`).join('') || '<div class="card"><div class="empty">Belum ada entri log book untuk filter ini.</div></div>';
+}
+['logQ', 'logDate', 'logCat', 'logStatus'].forEach((id) => { $(`#${id}`).addEventListener('input', () => loadLogs().catch((e) => toast(e.message, 'err'))); });
+function openLogModal(entry = null) {
+  const l = entry || {};
+  const m = modal(`<h3>${entry ? 'Edit Entri Log Book' : 'Entri Baru — Daily Log Book'}</h3>
+    <label class="field"><span>Judul Kegiatan / Kejadian</span><input class="input" id="lgTitle" value="${esc(l.title || '')}" placeholder="mis. Verifikasi gempa BMKG & pengecekan CCTV terdekat"></label>
+    <label class="field"><span>Deskripsi / Catatan</span><textarea class="textarea" id="lgDesc" rows="3">${esc(l.description || '')}</textarea></label>
+    <div class="form-grid">
+      <label class="field"><span>Tanggal</span><input class="input" id="lgDate" type="date" value="${esc(l.entry_date || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()))}"></label>
+      <label class="field"><span>Jam (WIB)</span><input class="input" id="lgTime" value="${esc(l.time_wib || new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()))}"></label>
+      <label class="field"><span>Kategori</span><select class="select" id="lgCat">${['insiden', 'verifikasi', 'cctv', 'sensor', 'siaran', 'operasional'].map((c) => `<option ${l.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label class="field"><span>Keparahan</span><select class="select" id="lgSev">${['LOW', 'MEDIUM', 'HIGH', 'EXTREME', 'CRITICAL'].map((s) => `<option ${l.severity === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+      <label class="field"><span>Status</span><select class="select" id="lgStatus"><option value="selesai" ${l.status === 'selesai' ? 'selected' : ''}>Selesai</option><option value="berjalan" ${l.status === 'berjalan' ? 'selected' : ''}>Berjalan</option><option value="tindak_lanjut" ${l.status === 'tindak_lanjut' ? 'selected' : ''}>Tindak Lanjut</option></select></label>
+      <label class="field"><span>Wilayah</span><input class="input" id="lgRegion" value="${esc(l.region || state.user.region || 'Nasional')}"></label>
+      <label class="field"><span>Lokasi / Koordinat</span><input class="input" id="lgLoc" value="${esc(l.location || '')}"></label>
+      <label class="field"><span>Kode Insiden Terkait</span><input class="input" id="lgInc" value="${esc(l.incident_id || '')}" placeholder="MSC-26xxxx"></label>
+    </div>
+    <label class="field"><span>Tindakan / Follow-up</span><input class="input" id="lgActions" value="${esc(l.actions_taken || '')}" placeholder="mis. Notifikasi security officer & pantau CCTV"></label>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-gold" id="lgSave">${entry ? 'Simpan Perubahan' : 'Simpan Entri'}</button></div>`);
+  $('#lgSave', m).onclick = async () => {
+    const body = {
+      title: $('#lgTitle').value, description: $('#lgDesc').value, entry_date: $('#lgDate').value, time_wib: $('#lgTime').value,
+      category: $('#lgCat').value, severity: $('#lgSev').value, status: $('#lgStatus').value, region: $('#lgRegion').value,
+      location: $('#lgLoc').value, incident_id: $('#lgInc').value, actions_taken: $('#lgActions').value,
+    };
+    if (!body.title.trim()) return toast('Judul entri wajib diisi.', 'err');
+    try {
+      if (entry) await api(`logs/${entry.id}`, { method: 'PUT', body: JSON.stringify(body) });
+      else await api('logs', { method: 'POST', body: JSON.stringify(body) });
+      closeModal(); toast(entry ? 'Entri log diperbarui.' : 'Entri log book tersimpan & tersinkron.', 'ok'); loadLogs();
+    } catch (e) { toast(e.message, 'err'); }
+  };
+}
+$('#btnAddLog').onclick = () => openLogModal();
+window.editLog = (id) => { const l = (state.data.logs || []).find((x) => x.id === id); if (l) openLogModal(l); };
+window.deleteLog = async (id) => {
+  if (!confirm('Hapus entri log book ini?')) return;
+  try { await api(`logs/${id}`, { method: 'DELETE' }); toast('Entri dihapus.', 'ok'); loadLogs(); }
+  catch (e) { toast(e.message, 'err'); }
+};
+window.createLogFromIncident = async (incId) => {
+  try { const r = await api(`logs/from-incident/${incId}`, { method: 'POST', body: '{}' }); toast(`Entri ${r.code} dibuat dari insiden.`, 'ok'); }
+  catch (e) { toast(e.message, 'err'); }
+};
+$('#btnExportLogs').onclick = () => {
+  const rows = state.data.logs || [];
+  const head = ['Kode', 'Tanggal', 'Jam WIB', 'Kategori', 'Keparahan', 'Status', 'Judul', 'Deskripsi', 'Operator', 'Wilayah', 'Lokasi', 'Insiden', 'Tindakan'];
+  const csv = [head, ...rows.map((l) => [l.code, l.entry_date, l.time_wib, l.category, l.severity, l.status, l.title, l.description, l.operator_name, l.region, l.location, l.incident_id, l.actions_taken])]
+    .map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `daily-logbook-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+};
+$('#btnPrintLogs').onclick = () => {
+  const rows = state.data.logs || [];
+  const w = window.open('', '_blank');
+  w.document.write(`<title>Daily Log Book — Media Survaillence Center</title><body style="font-family:monospace;padding:28px"><h2>DAILY LOG BOOK — MEDIA SURVAILLENCE CENTER</h2><p>Dicetak ${fmt(new Date())} · ${rows.length} entri</p><pre>${esc(rows.map((l) => `[${l.entry_date} ${l.time_wib} WIB] ${l.code} ${l.severity}/${l.status} — ${l.title}\n  ${l.description}\n  Operator: ${l.operator_name} | ${l.region} | Insiden: ${l.incident_id || '-'} | Tindakan: ${l.actions_taken || '-'}`).join('\n\n'))}</pre></body>`);
+  w.print();
+};
+
 /* ---------- Admin ---------- */
 async function loadAdmin() {
   if (state.user.role !== 'admin') return toast('Akses khusus administrator.', 'err');
@@ -740,6 +963,21 @@ function attachHls(video, url) {
     pubHls.on(Hls.Events.ERROR, (_e, data) => { if (data.fatal) video.pause(); });
   } else { video.src = url; video.play().catch(() => {}); }
 }
+function renderPubCamList(cameras) {
+  const q = state.camQuery.trim().toLowerCase();
+  const filtered = cameras.filter((c) => (state.pubCamRegion === 'all' || (c.group_name || c.region) === state.pubCamRegion) &&
+    (!q || `${c.name} ${c.region} ${c.source_name || ''}`.toLowerCase().includes(q)));
+  const byGroup = groupByKey(filtered, 'group_name');
+  let html = '';
+  for (const [g, rows] of byGroup) {
+    html += `<div class="cam-group"><div class="cam-group-head">${esc(g.replace(/^trafik\.live · /, ''))} <span>${rows.length} kamera</span></div>`;
+    for (const [src, list] of groupByKey(rows, 'source_name')) {
+      html += `<div class="cam-subhead">${esc(src)} <span>${list.length}</span></div><div class="cam-list">${renderCamTiles(list, state.data.pubCurrentCam)}</div>`;
+    }
+    html += '</div>';
+  }
+  $('#pubCamList').innerHTML = html || '<div class="empty">Belum ada kamera publik di wilayah ini.</div>';
+}
 async function loadPublicPreview() {
   try {
     const d = await api('public/overview');
@@ -747,17 +985,18 @@ async function loadPublicPreview() {
     $('#pubKpis').innerHTML = [
       ['Total Insiden', d.stats.total], ['Ancaman HIGH+', d.stats.highPlus],
       ['Antrean Verifikasi', d.stats.pending], ['Hotspot / Kebakaran', d.stats.fires],
-      ['CCTV Live Terdaftar', d.stats.cameras], ['Wilayah & Sensor TMA', d.sensors.length],
+      ['CCTV Live trafik.live', `${d.cameras.length}/${d.catalogTotal}`], ['Berita Nasional', d.stats.news],
     ].map(([l, v]) => `<div class="kpi"><div class="k-label">${l}</div><div class="k-val mono">${v}</div><div class="k-note">Diperbarui ${fmt(d.time)}</div></div>`).join('');
     $('#pubIncidents').innerHTML = d.incidents.length ? `<table><thead><tr><th>Kode</th><th>Waktu</th><th>Judul</th><th>Kategori</th><th>Keparahan</th><th>Wilayah</th><th>Sumber</th></tr></thead><tbody>` +
       d.incidents.slice(0, 12).map((i) => `<tr><td class="mono gold-text">${esc(i.code)}</td><td class="mono muted">${fmt(i.occurred_at)}</td><td><b>${esc(i.title)}</b></td><td>${catLabel[i.category] || i.category}</td><td>${pill(i.severity)}</td><td>${esc(i.region)}</td><td class="muted" style="font-size:10px">${esc(i.source)}</td></tr>`).join('') + '</tbody></table>'
       : '<div class="empty">Belum ada insiden.</div>';
+    $('#pubNews').innerHTML = (d.news || []).slice(0, 8).map((a) => `<article class="news-card">
+      <div class="news-meta"><span class="gold-text">${esc(a.source)}</span><span>${fmt(a.published_at)} · ${esc(a.region)}</span></div>
+      <h4><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a></h4>
+      <p>${esc(a.summary || '')}</p></article>`).join('') || '<div class="empty">Memuat berita nasional real-time…</div>';
+    $('#pubCamCatalog').textContent = `${d.catalogTotal || d.cameras.length} TITIK KATALOG · ${d.cameras.length} LIVE`;
 
-    if (!state.pubMap) {
-      state.pubMap = L.map('pubMap', { zoomControl: false }).setView([-6.2, 106.85], 5);
-      L.control.zoom({ position: 'bottomright' }).addTo(state.pubMap);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(state.pubMap);
-    }
+    state.pubMap = initMap('pubMap', [-6.2, 106.85], 5);
     state.pubMap.eachLayer((l) => { if (l.msc) state.pubMap.removeLayer(l); });
     for (const i of d.incidents) {
       if (!Number.isFinite(i.lat) || !Number.isFinite(i.lng)) continue;
@@ -770,19 +1009,27 @@ async function loadPublicPreview() {
       const m = L.circleMarker([a.lat, a.lng], { radius: 5, color: '#fff', fillColor: '#c9a24b', fillOpacity: 1, weight: 2 });
       m.msc = true; m.bindPopup(`<b>${esc(a.name)}</b><br>${esc(a.type)} · ${esc(a.region)}`).addTo(state.pubMap);
     }
+    for (const c of (d.cameras || []).slice(0, 120)) {
+      if (!Number.isFinite(c.lat) || !Number.isFinite(c.lng)) continue;
+      const m = L.circleMarker([c.lat, c.lng], { radius: 3.5, color: '#5eead4', fillColor: '#5eead4', fillOpacity: .9, weight: 1 });
+      m.msc = true;
+      m.bindPopup(`<b><i class="rec-dot"></i> ${esc(c.name)}</b><br>${esc(c.group_name || c.region)}<br><button class="btn btn-sm" onclick="playPubCam('${esc(c.id)}')">Tonton CCTV</button>`).addTo(state.pubMap);
+    }
     setTimeout(() => state.pubMap.invalidateSize(), 100);
 
     const liveCams = d.cameras.filter((c) => c.url && c.type === 'hls');
-    $('#pubCamList').innerHTML = liveCams.map((c, n) => `<button class="cam-tile ${n === 0 ? 'active' : ''}" onclick="playPubCam('${esc(c.id)}')"><b><i class="rec-dot"></i>${esc(c.name)}</b><small>${esc(c.region)} · HLS LIVE</small></button>`).join('') || '<div class="empty">Belum ada kamera publik.</div>';
     state.data.pubCams = liveCams;
-    if (liveCams.length) playPubCam(liveCams[0].id);
-    else $('#pubVideo').style.display = 'none';
+    renderRegionTabs(groupByKey(liveCams, 'group_name'), $('#pubRegionTabs'), state.pubCamRegion, (reg) => { state.pubCamRegion = reg; renderPubCamList(liveCams); });
+    renderPubCamList(liveCams);
+    if (liveCams.length && !state.data.pubCurrentCam) playPubCam(liveCams[0].id);
+    else if (!liveCams.length) $('#pubVideo').style.display = 'none';
   } catch (e) { console.warn('Public preview', e); }
 }
 window.playPubCam = (id) => {
   const c = (state.data.pubCams || []).find((x) => x.id === id);
   if (!c) return;
-  $$('#pubCamList .cam-tile').forEach((b) => b.classList.toggle('active', b.textContent.includes(c.name)));
+  state.data.pubCurrentCam = c.id;
+  $$('#pubCamList .cam-tile').forEach((b) => b.classList.toggle('active', b.dataset.camId === c.id));
   attachHls($('#pubVideo'), c.url);
 };
 $('#pubLoginBtn').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });

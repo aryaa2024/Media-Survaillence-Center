@@ -1,7 +1,43 @@
 import { canOperate, clearCookieHeader, cookieHeader, createSession, destroySession, getCurrentUser, isAdmin } from '../lib/auth.js';
 import { librarianAnswer } from '../lib/ai.js';
-import { runIngest } from '../lib/ingest.js';
+import { analystAgent, runIngest, scoutAgent, verifierAgent } from '../lib/ingest.js';
+import { refreshNationalNews } from '../lib/news.js';
+import { syncTrafikCameras } from '../lib/trafik.js';
 import { audit, fail, getSettings, hashPassword, haversineKm, json, nowISO, readBody, safeFetch, setSetting, severityRank, uid, verifyPassword } from '../lib/utils.js';
+
+// Migrasi kolom/tabel baru secara idempoten agar deploy lama tetap kompatibel dengan D1 produksi
+let schemaPromise = null;
+async function ensureSchema(db) {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      const cols = (await db.prepare('PRAGMA table_info(cameras)').all()).results || [];
+      const has = (n) => cols.some((c) => c.name === n);
+      for (const [name, def] of [
+        ['group_name', "TEXT NOT NULL DEFAULT ''"],
+        ['source_name', "TEXT NOT NULL DEFAULT ''"],
+        ['external_id', "TEXT DEFAULT ''"],
+        ['verified_at', "TEXT DEFAULT ''"],
+      ]) if (!has(name)) await db.prepare(`ALTER TABLE cameras ADD COLUMN ${name} ${def}`).run();
+      await db.prepare('DROP INDEX IF EXISTS idx_cameras_external').run();
+      await db.prepare("UPDATE cameras SET external_id = NULL WHERE external_id = ''").run();
+      await db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_cameras_external ON cameras(external_id)').run();
+      await db.prepare(`CREATE TABLE IF NOT EXISTS news_articles (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'Nasional', url TEXT NOT NULL UNIQUE, image_url TEXT NOT NULL DEFAULT '',
+        region TEXT NOT NULL DEFAULT 'Nasional', lat REAL NOT NULL DEFAULT -6.2088, lng REAL NOT NULL DEFAULT 106.8456,
+        published_at TEXT NOT NULL, created_at TEXT NOT NULL)`).run();
+      await db.prepare('CREATE INDEX IF NOT EXISTS idx_news_published ON news_articles(published_at DESC)').run();
+      await db.prepare(`CREATE TABLE IF NOT EXISTS daily_logs (
+        id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, entry_date TEXT NOT NULL, time_wib TEXT NOT NULL,
+        operator_name TEXT NOT NULL, operator_id TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'operasional',
+        severity TEXT NOT NULL DEFAULT 'LOW', title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL DEFAULT '', region TEXT NOT NULL DEFAULT 'Nasional', status TEXT NOT NULL DEFAULT 'selesai',
+        incident_id TEXT NOT NULL DEFAULT '', actions_taken TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`).run();
+      await db.prepare('CREATE INDEX IF NOT EXISTS idx_logs_date ON daily_logs(entry_date DESC)').run();
+    })().catch((e) => { schemaPromise = null; throw e; });
+  }
+  return schemaPromise;
+}
 
 export async function onRequest(context) {
   const { request, env } = context;
@@ -13,6 +49,7 @@ export async function onRequest(context) {
   if (method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization' } });
 
   try {
+    await ensureSchema(env.DB);
     if (path === 'health' && method === 'GET') {
       const row = await env.DB.prepare('SELECT COUNT(*) AS c FROM users').first();
       return json({ ok: true, service: 'Media Survaillence Center', users: row.c, time: nowISO() });
@@ -31,26 +68,38 @@ export async function onRequest(context) {
 
     // Pratinjau intelijen langsung (tanpa login) agar halaman publik tidak kosong
     if (path === 'public/overview' && method === 'GET') {
-      const [inc, cams, sens, assets] = await Promise.all([
+      const [inc, cams, sens, assets, news, settings] = await Promise.all([
         env.DB.prepare("SELECT * FROM incidents WHERE status != 'rejected' ORDER BY occurred_at DESC LIMIT 60").all(),
-        env.DB.prepare('SELECT * FROM cameras ORDER BY name').all(),
+        env.DB.prepare("SELECT * FROM cameras ORDER BY group_name, name").all(),
         env.DB.prepare('SELECT * FROM sensor_readings ORDER BY recorded_at DESC LIMIT 40').all(),
         env.DB.prepare('SELECT * FROM assets').all(),
+        env.DB.prepare('SELECT * FROM news_articles ORDER BY published_at DESC LIMIT 12').all(),
+        getSettings(env.DB),
       ]);
       const rows = inc.results || [];
+      const cameraRows = cams.results || [];
       const latestSensors = ['Katulampa', 'Cikeas', 'Cisadane', 'Muara']
         .map((st) => (sens.results || []).find((r) => r.station === st)).filter(Boolean);
+      const groups = {};
+      for (const c of cameraRows) {
+        const k = c.group_name || c.region || 'Lainnya';
+        groups[k] = (groups[k] || 0) + 1;
+      }
       return json({
         incidents: rows,
-        cameras: cams.results || [],
+        cameras: cameraRows,
+        cameraGroups: groups,
+        catalogTotal: Number(settings.trafik_catalog_total || cameraRows.length),
         sensors: latestSensors,
         assets: assets.results || [],
+        news: news.results || [],
         stats: {
           total: rows.length,
           highPlus: rows.filter((i) => severityRank(i.severity) >= 3).length,
           pending: rows.filter((i) => i.status === 'pending').length,
           fires: rows.filter((i) => i.category === 'fire').length,
-          cameras: (cams.results || []).length,
+          cameras: cameraRows.length,
+          news: (news.results || []).length,
         },
         ticker: rows.filter((i) => severityRank(i.severity) >= 3).slice(0, 8).map((i) => `${i.severity} · ${i.region} · ${i.title}`),
         time: nowISO(),
@@ -120,13 +169,16 @@ export async function onRequest(context) {
       if (totalInc.c < 5) {
         try { await runIngest(env, env.DB, user); } catch (e) { console.warn('[MSC auto-ingest]', e.message); }
       }
-      const [incidents, sensors, notifications, assets, cameras, reports] = await Promise.all([
+      const [incidents, sensors, notifications, assets, cameras, reports, news, logs, settings] = await Promise.all([
         env.DB.prepare('SELECT * FROM incidents ORDER BY occurred_at DESC LIMIT 250').all(),
         env.DB.prepare('SELECT * FROM sensor_readings ORDER BY recorded_at DESC LIMIT 40').all(),
         env.DB.prepare('SELECT * FROM notifications ORDER BY created_at DESC LIMIT 20').all(),
         env.DB.prepare('SELECT * FROM assets').all(),
-        env.DB.prepare('SELECT * FROM cameras').all(),
+        env.DB.prepare('SELECT * FROM cameras ORDER BY group_name, name').all(),
         env.DB.prepare('SELECT COUNT(*) AS c FROM reports').first(),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM news_articles').first(),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM daily_logs').first(),
+        getSettings(env.DB),
       ]);
       const inc = incidents.results || [];
       const latestSensors = [];
@@ -142,6 +194,9 @@ export async function onRequest(context) {
         fires: inc.filter((i) => i.category === 'fire' && i.status !== 'rejected').length,
         assets: (assets.results || []).length,
         cameras: (cameras.results || []).length,
+        catalogTotal: Number(settings.trafik_catalog_total || 0),
+        news: news.c,
+        logs: logs.c,
         reports: reports.c,
       };
       return json({ stats, incidents: inc.slice(0, 80), sensors: latestSensors, sensorHistory: sensors.results || [], notifications: notifications.results || [], assets: assets.results || [], cameras: cameras.results || [] });
@@ -287,30 +342,27 @@ export async function onRequest(context) {
       return json({ ok: true });
     }
 
-    // ================= CCTV =================
+    // ================= CCTV (trafik.live / seluruh Indonesia) =================
     if (path === 'cameras' && method === 'GET') {
-      return json({ cameras: (await env.DB.prepare('SELECT * FROM cameras ORDER BY name').all()).results || [] });
+      const s = await getSettings(env.DB);
+      return json({
+        cameras: (await env.DB.prepare('SELECT * FROM cameras ORDER BY group_name, name').all()).results || [],
+        catalogTotal: Number(s.trafik_catalog_total || 0),
+        lastSync: s.trafik_last_sync || '',
+      });
     }
-    // Sinkronisasi kamera CCTV publik Indonesia yang terverifikasi live (HLS)
+    // Ringkasan katalog trafik.live tanpa memuat ulang seluruh kamera
+    if (path === 'cameras/catalog' && method === 'GET') {
+      const s = await getSettings(env.DB);
+      const grouped = (await env.DB.prepare("SELECT group_name, COUNT(*) AS c FROM cameras WHERE status='online' GROUP BY group_name ORDER BY group_name").all()).results || [];
+      return json({ catalogTotal: Number(s.trafik_catalog_total || 0), lastSync: s.trafik_last_sync || '', grouped });
+    }
+    // Sinkronisasi bergilir: ambil kandidat dari 4 wilayah trafik.live, verifikasi HLS live, simpan ke D1
     if (path === 'cameras/sync' && (method === 'POST' || method === 'GET')) {
-      const PUBLIC_CAMS = [
-        { name: 'CCTV JORR W1 — KM 7+950 B', region: 'Jakarta Barat', lat: -6.1872261, lng: 106.730582, url: 'https://cctvjorrw1.com/KM/7+950B.m3u8' },
-        { name: 'CCTV JORR W1 — KM 4+380 B', region: 'Jakarta Barat', lat: -6.2162449, lng: 106.7440975, url: 'https://cctvjorrw1.com/JLB/KM4+380B.m3u8' },
-        { name: 'CCTV JORR S — KM 33+400', region: 'Depok / Jakarta Selatan', lat: -6.3057993, lng: 106.8836701, url: 'https://pub2.hk-opt.com/LiveApp/streams/805476032194386565347579.m3u8' },
-        { name: 'CCTV JORR S — KM 27+250', region: 'Jakarta Selatan', lat: -6.2993861, lng: 106.8331354, url: 'https://pub2.hk-opt.com/LiveApp/streams/965292045493317236595034.m3u8' },
-        { name: 'CCTV Akses Tanjung Priok — KM 63+000 B', region: 'Jakarta Utara', lat: -6.1086688, lng: 106.9057836, url: 'https://pub2.hk-opt.com/LiveApp/streams/131194518355658410125310.m3u8' },
-        { name: 'CCTV Akses Tanjung Priok — KM 60+000 A', region: 'Jakarta Utara', lat: -6.1245894, lng: 106.9275809, url: 'https://pub2.hk-opt.com/LiveApp/streams/062223762734246730973930.m3u8' },
-      ];
-      let added = 0;
-      for (const c of PUBLIC_CAMS) {
-        const exists = await env.DB.prepare('SELECT id FROM cameras WHERE name = ?').bind(c.name).first();
-        if (exists) continue;
-        await env.DB.prepare('INSERT INTO cameras (id, name, region, lat, lng, url, type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(uid('cam'), c.name, c.region, c.lat, c.lng, c.url, 'hls', 'online', nowISO()).run();
-        added++;
-      }
-      await audit(env.DB, user, 'SYNC_PUBLIC_CCTV', 'camera', '', `${PUBLIC_CAMS.length} kamera publik, ${added} baru`);
-      return json({ ok: true, total: PUBLIC_CAMS.length, added, cameras: (await env.DB.prepare('SELECT * FROM cameras ORDER BY name').all()).results || [] });
+      const b = method === 'POST' ? await readBody(request) : {};
+      const budget = Math.max(10, Math.min(60, Number(b.budget) || 40));
+      const r = await syncTrafikCameras(env.DB, user, budget);
+      return json({ ...r, cameras: (await env.DB.prepare('SELECT * FROM cameras ORDER BY group_name, name').all()).results || [] });
     }
     if (path === 'cameras' && method === 'POST') {
       if (!operator) return fail('Akses ditolak.', 403);
@@ -474,6 +526,139 @@ export async function onRequest(context) {
       return json({ ok: true, delivered });
     }
 
+    // ================= REAL-TIME NATIONAL NEWS =================
+    if (path === 'news' && method === 'GET') {
+      const q = (url.searchParams.get('q') || '').toLowerCase();
+      const category = url.searchParams.get('category') || 'all';
+      const source = url.searchParams.get('source') || 'all';
+      let rows = (await env.DB.prepare('SELECT * FROM news_articles ORDER BY published_at DESC LIMIT 200').all()).results || [];
+      if (q) rows = rows.filter((a) => `${a.title} ${a.summary} ${a.source} ${a.region} ${a.category}`.toLowerCase().includes(q));
+      if (category !== 'all') rows = rows.filter((a) => a.category === category);
+      if (source !== 'all') rows = rows.filter((a) => a.source === source);
+      const categories = [...new Set(((await env.DB.prepare('SELECT category FROM news_articles').all()).results || []).map((r) => r.category))].sort();
+      const sources = [...new Set(((await env.DB.prepare('SELECT source FROM news_articles').all()).results || []).map((r) => r.source))].sort();
+      return json({ news: rows.slice(0, 120), total: rows.length, categories, sources });
+    }
+    if ((path === 'news/refresh' || path === 'news/search') && method === 'POST') {
+      const b = await readBody(request);
+      const keyword = String(b.keyword || '').trim();
+      const r = await refreshNationalNews(env.DB, user, keyword);
+      if (keyword && b.pushToIncidents) {
+        const items = (await env.DB.prepare('SELECT * FROM news_articles ORDER BY published_at DESC LIMIT 15').all()).results || [];
+        const matched = items.filter((a) => `${a.title} ${a.summary}`.toLowerCase().includes(keyword.toLowerCase()));
+        let added = 0;
+        for (const a of matched.slice(0, 5)) {
+          const scout = scoutAgent(a);
+          if (!scout.relevant) continue;
+          const anal = analystAgent({ ...a, category: /kebakaran|fire/i.test(a.title) ? 'fire' : /banjir|flood/i.test(a.title) ? 'flood' : /gempa/i.test(a.title) ? 'earthquake' : 'news' });
+          const ver = await verifierAgent(env.DB, anal);
+          if (ver.duplicate) continue;
+          await env.DB.prepare(`INSERT INTO incidents (id, code, title, summary, category, severity, source, source_url, lat, lng, region, threat_score, status, ai_reason, occurred_at, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`)
+            .bind(uid('inc'), `MSC-${new Date().getUTCFullYear().toString().slice(-2)}${Math.floor(1000 + Math.random() * 9000)}`,
+              anal.title, anal.summary, anal.category, anal.severity, `Berita Nasional · ${a.source}`, a.url,
+              anal.lat, anal.lng, anal.region, anal.threat_score, `${scout.reason} ${anal.ai_reason} ${ver.reason}`,
+              a.published_at, nowISO(), nowISO()).run();
+          added++;
+        }
+        r.incidentsAdded = added;
+      }
+      return json(r);
+    }
+    const promoteNews = path.match(/^news\/promote\/([^/]+)$/);
+    if (promoteNews && method === 'POST') {
+      if (!operator) return fail('Akses ditolak.', 403);
+      const a = await env.DB.prepare('SELECT * FROM news_articles WHERE id = ?').bind(promoteNews[1]).first();
+      if (!a) return fail('Artikel tidak ditemukan.', 404);
+      const scout = scoutAgent(a);
+      const category = /kebakaran|fire|hotspot/i.test(a.title) ? 'fire' : /banjir|flood/i.test(a.title) ? 'flood' : /gempa|earthquake/i.test(a.title) ? 'earthquake' : /cuaca|angin|badai/i.test(a.title) ? 'weather' : 'news';
+      const anal = analystAgent({ ...a, category });
+      const ver = await verifierAgent(env.DB, anal);
+      const code = `MSC-${new Date().getUTCFullYear().toString().slice(-2)}${Math.floor(1000 + Math.random() * 9000)}`;
+      await env.DB.prepare(`INSERT INTO incidents (id, code, title, summary, category, severity, source, source_url, lat, lng, region, threat_score, status, ai_reason, occurred_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`)
+        .bind(uid('inc'), code, anal.title, anal.summary, anal.category, anal.severity, `Berita Nasional · ${a.source}`, a.url,
+          anal.lat, anal.lng, anal.region, anal.threat_score, `${scout.reason} ${anal.ai_reason} ${ver.reason}`,
+          a.published_at, nowISO(), nowISO()).run();
+      await audit(env.DB, user, 'PROMOTE_NEWS', 'incident', code, a.title);
+      return json({ ok: true, code, severity: anal.severity }, 201);
+    }
+
+    // ================= DAILY LOG BOOK =================
+    const wibDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const wibTime = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    if (path === 'logs' && method === 'GET') {
+      const q = (url.searchParams.get('q') || '').toLowerCase();
+      const category = url.searchParams.get('category') || 'all';
+      const status = url.searchParams.get('status') || 'all';
+      const date = url.searchParams.get('date') || '';
+      let rows = (await env.DB.prepare('SELECT * FROM daily_logs ORDER BY entry_date DESC, time_wib DESC LIMIT 300').all()).results || [];
+      if (q) rows = rows.filter((l) => `${l.code} ${l.title} ${l.description} ${l.operator_name} ${l.region} ${l.location}`.toLowerCase().includes(q));
+      if (category !== 'all') rows = rows.filter((l) => l.category === category);
+      if (status !== 'all') rows = rows.filter((l) => l.status === status);
+      if (date) rows = rows.filter((l) => l.entry_date === date);
+      return json({ logs: rows, total: rows.length });
+    }
+    if (path === 'logs' && method === 'POST') {
+      if (!operator) return fail('Akses ditolak.', 403);
+      const b = await readBody(request);
+      const title = String(b.title || '').trim();
+      if (!title) return fail('Judul entri log wajib diisi.');
+      const entryDate = String(b.entry_date || wibDate()).slice(0, 10);
+      const code = `LOG-${entryDate.replace(/-/g, '').slice(2)}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      const ts = nowISO();
+      const id = uid('log');
+      await env.DB.prepare(`INSERT INTO daily_logs
+        (id, code, entry_date, time_wib, operator_name, operator_id, category, severity, title, description, location, region, status, incident_id, actions_taken, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id, code, entryDate, String(b.time_wib || wibTime()).slice(0, 5), user.name, user.id,
+          b.category || 'operasional', ['LOW', 'MEDIUM', 'HIGH', 'EXTREME', 'CRITICAL'].includes(b.severity) ? b.severity : 'LOW',
+          title, String(b.description || ''), String(b.location || ''), String(b.region || user.region || 'Nasional'),
+          ['selesai', 'berjalan', 'tindak_lanjut'].includes(b.status) ? b.status : 'selesai',
+          String(b.incident_id || ''), String(b.actions_taken || ''), ts, ts).run();
+      await audit(env.DB, user, 'CREATE_LOG', 'daily_log', code, title);
+      return json({ ok: true, id, code }, 201);
+    }
+    const fromIncident = path.match(/^logs\/from-incident\/([^/]+)$/);
+    if (fromIncident && method === 'POST') {
+      if (!operator) return fail('Akses ditolak.', 403);
+      const inc = await env.DB.prepare('SELECT * FROM incidents WHERE id = ? OR code = ?').bind(fromIncident[1], fromIncident[1]).first();
+      if (!inc) return fail('Insiden tidak ditemukan.', 404);
+      const code = `LOG-${wibDate().replace(/-/g, '').slice(2)}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      const ts = nowISO();
+      const id = uid('log');
+      await env.DB.prepare(`INSERT INTO daily_logs
+        (id, code, entry_date, time_wib, operator_name, operator_id, category, severity, title, description, location, region, status, incident_id, actions_taken, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'insiden', ?, ?, ?, ?, ?, 'tindak_lanjut', ?, ?, ?, ?)`)
+        .bind(id, code, wibDate(), wibTime(), user.name, user.id, inc.severity,
+          `Catatan operasional: ${inc.title}`, inc.summary, `${inc.lat.toFixed(4)}, ${inc.lng.toFixed(4)}`, inc.region,
+          inc.code, `Menindaklanjuti insiden ${inc.code} (${inc.status}).`, ts, ts).run();
+      await audit(env.DB, user, 'LOG_FROM_INCIDENT', 'daily_log', code, inc.code);
+      return json({ ok: true, id, code }, 201);
+    }
+    const updLog = path.match(/^logs\/([^/]+)$/);
+    if (updLog && method === 'PUT') {
+      if (!operator) return fail('Akses ditolak.', 403);
+      const cur = await env.DB.prepare('SELECT * FROM daily_logs WHERE id = ?').bind(updLog[1]).first();
+      if (!cur) return fail('Entri log tidak ditemukan.', 404);
+      const b = await readBody(request);
+      await env.DB.prepare(`UPDATE daily_logs SET entry_date=?, time_wib=?, category=?, severity=?, title=?, description=?, location=?, region=?, status=?, actions_taken=?, updated_at=? WHERE id=?`)
+        .bind(String(b.entry_date ?? cur.entry_date).slice(0, 10), String(b.time_wib ?? cur.time_wib).slice(0, 5),
+          b.category ?? cur.category, b.severity ?? cur.severity, b.title ?? cur.title, b.description ?? cur.description,
+          b.location ?? cur.location, b.region ?? cur.region, b.status ?? cur.status, b.actions_taken ?? cur.actions_taken,
+          nowISO(), cur.id).run();
+      await audit(env.DB, user, 'UPDATE_LOG', 'daily_log', cur.code, b.title || cur.title);
+      return json({ ok: true });
+    }
+    if (updLog && method === 'DELETE') {
+      const cur = await env.DB.prepare('SELECT * FROM daily_logs WHERE id = ?').bind(updLog[1]).first();
+      if (!cur) return fail('Entri log tidak ditemukan.', 404);
+      if (!admin && cur.operator_id !== user.id) return fail('Hanya admin atau penulis yang dapat menghapus entri ini.', 403);
+      await env.DB.prepare('DELETE FROM daily_logs WHERE id = ?').bind(cur.id).run();
+      await audit(env.DB, user, 'DELETE_LOG', 'daily_log', cur.code, cur.title);
+      return json({ ok: true });
+    }
+
     // ================= CHAT / LIBRARIAN =================
     if (path === 'chat' && method === 'GET') {
       return json({ messages: (await env.DB.prepare('SELECT role, content, created_at FROM chat_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT 40').bind(user.id).all()).results.reverse() });
@@ -543,13 +728,24 @@ export async function onRequest(context) {
     if (path === 'telegram/webhook' && method === 'POST') {
       const b = await readBody(request);
       const text = b.message?.text || '';
+      const chatId = b.message?.chat?.id;
       if (!text) return json({ ok: true });
       const ts = nowISO();
+      const code = `MSC-${new Date().getUTCFullYear().toString().slice(-2)}${Math.floor(1000 + Math.random() * 9000)}`;
       await env.DB.prepare(`INSERT INTO incidents (id, code, title, summary, category, severity, source, lat, lng, region, threat_score, status, ai_reason, occurred_at, created_at, updated_at)
         VALUES (?, ?, ?, ?, 'security', 'MEDIUM', 'Telegram Field Report', -6.2088, 106.8456, 'Nasional', 55, 'pending', 'Laporan staf lapangan via Telegram; menunggu verifikasi.', ?, ?, ?)`)
-        .bind(uid('inc'), `MSC-${new Date().getUTCFullYear().toString().slice(-2)}${Math.floor(1000 + Math.random() * 9000)}`,
-          `Laporan lapangan: ${text.slice(0, 90)}`, text.slice(0, 400), ts, ts, ts).run();
-      return json({ ok: true });
+        .bind(uid('inc'), code, `Laporan lapangan: ${text.slice(0, 90)}`, text.slice(0, 400), ts, ts, ts).run();
+      const s = await getSettings(env.DB);
+      if (chatId && s.telegram_bot_token) {
+        try {
+          const pending = (await env.DB.prepare("SELECT COUNT(*) AS c FROM incidents WHERE status='pending'").first()).c;
+          await safeFetch(`https://api.telegram.org/bot${s.telegram_bot_token}/sendMessage`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, text: `✅ Laporan diterima [${code}] dan masuk Verification Queue (${pending} antrean). ${/laporan|sitrep|status|ringkum/i.test(text) ? 'AI Librarian siap menjawab via panel komando.' : ''}` }),
+          }, 5000);
+        } catch { /* opsional */ }
+      }
+      return json({ ok: true, code });
     }
 
     // ================= ADMIN =================

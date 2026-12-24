@@ -1,3 +1,4 @@
+import { refreshNationalNews } from './news.js';
 import { audit, getSettings, haversineKm, nowISO, safeFetch, severityRank, uid } from './utils.js';
 
 const CITIES = [
@@ -309,10 +310,26 @@ export async function runIngest(env, db, actor = null, keyword = '') {
     ['NASA-VIIRS', async () => (await fetchFirms(settings.nasa_firms_key)).items],
   ];
   const results = await Promise.allSettled(tasks.map(async ([name, fn]) => ({ name, data: await fn() })));
-  for (const r of results) {
-    if (r.status === 'fulfilled') { sources.push(`${r.value.name}: ${r.value.data.length}`); items = items.concat(r.value.data); }
-    else sources.push(`${'source'}:gagal`);
-  }
+  results.forEach((r, idx) => {
+    const name = tasks[idx][0];
+    if (r.status === 'fulfilled') { sources.push(`${name}: ${r.value.data.length}`); items = items.concat(r.value.data); }
+    else sources.push(`${name}: gagal`);
+  });
+
+  // Berita nasional real-time (Antara / CNN / CNBC / Google News) + pencarian keyword
+  try {
+    const nr = await refreshNationalNews(db, actor, keyword);
+    sources.push(`Berita Nasional: ${nr.scanned} (${nr.added} baru)`);
+    if (keyword) {
+      const matched = (await db.prepare('SELECT * FROM news_articles ORDER BY published_at DESC LIMIT 15').all()).results || [];
+      for (const a of matched.filter((x) => `${x.title} ${x.summary}`.toLowerCase().includes(keyword.toLowerCase())).slice(0, 3)) {
+        items.push({
+          title: a.title, summary: a.summary, category: 'news', source: `Berita · ${a.source}`,
+          source_url: a.url, lat: a.lat, lng: a.lng, region: a.region, occurred_at: a.published_at,
+        });
+      }
+    }
+  } catch (e) { sources.push(`Berita Nasional: gagal (${e.message})`); }
 
   await updateSensors(db, settings);
 
